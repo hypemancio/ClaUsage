@@ -11,14 +11,33 @@ namespace ClaUsage.Providers;
 /// </summary>
 public sealed partial class ClaudeProvider
 {
-    public const string ResetsLabel = "Rate limit resets";
+    /// <summary>The resets rows are named "Full reset", "Fable reset" and so on.</summary>
+    public static bool IsResetsLine(MetricLine line) => line.Label.EndsWith(" reset", StringComparison.Ordinal);
 
     /// <summary>The variant Claude Code sends to see resets on offer. Polled hard, Anthropic answers 429.</summary>
     private const string GrantsUrl = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1";
     private static readonly TimeSpan GrantsInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan GrantsRetryAfterFailure = TimeSpan.FromHours(1);
 
-    public sealed record Grant(string Id, int ResetsLeft, DateTimeOffset? EndsAt, List<string> Clears);
+    public sealed record Grant(string Id, int ResetsLeft, DateTimeOffset? EndsAt, List<string> Clears, string? Label = null, bool GivesBackWeekly = false)
+    {
+        /// <summary>
+        /// A grant that clears the weekly limit is a full reset. One that only gives back a model's weekly use is
+        /// named after the model, read from its label ("one Fable reset for Max...").
+        /// </summary>
+        public string Name
+        {
+            get
+            {
+                if (Clears.Contains("seven_day") && !GivesBackWeekly) return "Full reset";
+                var model = Label is null ? null : ModelRegex().Match(Label) is { Success: true } m ? m.Groups[1].Value : null;
+                return model is null ? "Session reset" : $"{model} reset";
+            }
+        }
+    }
+
+    [GeneratedRegex(@"\bone (?:more )?([A-Z][A-Za-z0-9]*) reset\b")]
+    private static partial Regex ModelRegex();
 
     public sealed record GrantStatus(bool Eligible, List<Grant> Grants, string? NextGrantId)
     {
@@ -30,6 +49,8 @@ public sealed partial class ClaudeProvider
             get
             {
                 var grant = Grants.FirstOrDefault(g => g.Id == ClaimableGrantId);
+                if (grant is { GivesBackWeekly: true } && grant.Name != "Session reset")
+                    return $"Refills your session limit and gives back your {grant.Name[..^" reset".Length]} use on the weekly limit. This can't be undone.";
                 var names = grant?.Clears.Select(c => c switch { "five_hour" => "session", "seven_day" => "weekly", _ => null })
                     .Where(n => n is not null).ToList() ?? new();
                 return names.Count > 0
@@ -38,30 +59,33 @@ public sealed partial class ClaudeProvider
             }
         }
 
-        public MetricLine Line(DateTimeOffset now)
+        /// <summary>One row per kind of reset still usable, the one Anthropic spends next first.</summary>
+        public List<MetricLine> Lines(DateTimeOffset now)
         {
-            var count = 0;
-            var expiries = new List<DateTimeOffset>();
-            if (Eligible)
-            {
-                foreach (var grant in Grants.Where(g => g.ResetsLeft >= 1))
+            if (!Eligible) return new();
+            var live = Grants.Where(g => g.ResetsLeft >= 1 && !(g.EndsAt is { } end && end <= now)).ToList();
+            var claimable = ClaimableGrantId;
+            return live
+                .GroupBy(g => g.Name)
+                .OrderByDescending(group => group.Any(g => g.Id == claimable))
+                .Select(group =>
                 {
-                    if (grant.EndsAt is { } end && end <= now) continue;
-                    count += grant.ResetsLeft;
-                    if (grant.EndsAt is { } e) expiries.AddRange(Enumerable.Repeat(e, grant.ResetsLeft));
-                }
-            }
-            expiries.Sort();
-            return new MetricLine
-            {
-                Label = ResetsLabel,
-                Kind = MetricKind.Value,
-                Used = count,
-                Text = $"{count} available",
-                Expiries = expiries.Count > 0 ? expiries : null,
-                ActionId = count > 0 ? ClaimableGrantId : null,
-                ActionDetail = count > 0 ? ConfirmDetail : null,
-            };
+                    var count = group.Sum(g => g.ResetsLeft);
+                    var expiries = group.Where(g => g.EndsAt is not null)
+                        .SelectMany(g => Enumerable.Repeat(g.EndsAt!.Value, g.ResetsLeft)).Order().ToList();
+                    var next = group.Any(g => g.Id == claimable);
+                    return new MetricLine
+                    {
+                        Label = group.Key,
+                        Kind = MetricKind.Value,
+                        Used = count,
+                        Text = $"{count} available",
+                        Expiries = expiries.Count > 0 ? expiries : null,
+                        ActionId = next ? claimable : null,
+                        ActionDetail = next ? ConfirmDetail : null,
+                    };
+                })
+                .ToList();
         }
     }
 
@@ -81,10 +105,9 @@ public sealed partial class ClaudeProvider
         return state;
     }
 
-    /// <summary>The resets row from the last check, if any; appended to every usage read.</summary>
-    /// <summary>The resets row, left out while none is available.</summary>
-    public static MetricLine? ResetsLine(Account account, DateTimeOffset now) =>
-        Grants.TryGetValue(account.Id, out var state) && state.Status?.Line(now) is { Used: > 0 } line ? line : null;
+    /// <summary>The resets rows from the last check, appended to every usage read; none while no reset is available.</summary>
+    public static List<MetricLine> ResetsLines(Account account, DateTimeOffset now) =>
+        Grants.TryGetValue(account.Id, out var state) && state.Status is { } status ? status.Lines(now) : new();
 
     public static bool GrantsDue(Account account, DateTimeOffset now) =>
         StateFor(account).CheckedAt is not { } at || now - at >= GrantsInterval;
@@ -124,7 +147,8 @@ public sealed partial class ClaudeProvider
                 return null;
             }
             var clears = (entry?["clears"] as JsonArray)?.Select(JsonRead.Str).OfType<string>().ToList() ?? new();
-            grants.Add(new Grant(id, Math.Max(0, (int)Math.Floor(left)), JsonRead.Date(entry?["ends_at"]), clears));
+            grants.Add(new Grant(id, Math.Max(0, (int)Math.Floor(left)), JsonRead.Date(entry?["ends_at"]), clears,
+                JsonRead.Str(entry?["label"]), JsonRead.Bool(entry?["gives_back_weekly"]) == true));
         }
         var next = JsonRead.Str(obj["next_grant_id"]);
         return new GrantStatus(JsonRead.Bool(obj["eligible"]) == true, grants, string.IsNullOrEmpty(next) ? null : next);

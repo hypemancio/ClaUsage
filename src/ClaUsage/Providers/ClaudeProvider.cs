@@ -93,7 +93,9 @@ public sealed partial class ClaudeProvider : IUsageProvider
 
         await MaybeReadPlan(account, ct);
         var snapshot = MapUsage(body, account.Extras.GetValueOrDefault("plan"));
-        if (ResetsLine(account, DateTimeOffset.UtcNow) is { } resets) snapshot.Lines.Add(resets);
+        snapshot.Lines.AddRange(ResetsLines(account, DateTimeOffset.UtcNow));
+        if (account.Extras.TryGetValue("subscribedAt", out var since) && DateTimeOffset.TryParse(since, out var start))
+            snapshot.RenewsAt = NextRenewal(start, DateTimeOffset.UtcNow);
         return snapshot;
     }
 
@@ -134,7 +136,27 @@ public sealed partial class ClaudeProvider : IUsageProvider
         if (JsonRead.Str(profile?["organization"]?["uuid"]) is { } org && Guid.TryParse(org, out _)) account.Extras["orgUuid"] = org;
         if (plan is null) account.Extras.Remove("plan");
         else account.Extras["plan"] = plan;
+        // The profile has no renewal date, only when the subscription began; renewals are assumed monthly.
+        var organization = profile?["organization"];
+        if (JsonRead.Str(organization?["subscription_status"]) == "active"
+            && JsonRead.Str(organization?["billing_type"])?.Contains("subscription") == true
+            && JsonRead.Date(organization?["subscription_created_at"]) is { } since)
+            account.Extras["subscribedAt"] = since.ToString("O");
+        else account.Extras.Remove("subscribedAt");
         account.Extras["planReadAt"] = DateTimeOffset.UtcNow.ToString("O");
+    }
+
+    /// <summary>The first monthly anniversary of <paramref name="start"/> after <paramref name="now"/>, kept on its day of month.</summary>
+    public static DateTimeOffset NextRenewal(DateTimeOffset start, DateTimeOffset now)
+    {
+        var local = start.ToLocalTime();
+        for (var months = 1; ; months++)
+        {
+            var month = new DateTime(local.Year, local.Month, 1).AddMonths(months);
+            var day = Math.Min(local.Day, DateTime.DaysInMonth(month.Year, month.Month));
+            var at = new DateTimeOffset(new DateTime(month.Year, month.Month, day, local.Hour, local.Minute, 0, DateTimeKind.Local));
+            if (at > now) return at;
+        }
     }
 
     public static string? FormatPlan(string? type, string? tier)

@@ -139,6 +139,8 @@ public sealed class UsageSnapshot
 {
     public string AccountId { get; set; } = "";
     public string? Plan { get; set; }
+    /// <summary>Next monthly renewal, estimated from the subscription's start date.</summary>
+    public DateTimeOffset? RenewsAt { get; set; }
     public List<MetricLine> Lines { get; set; } = new();
     public DateTimeOffset? FetchedAt { get; set; }
     public SnapshotState State { get; set; } = SnapshotState.Loading;

@@ -298,7 +298,10 @@ public partial class PanelWindow : Window
             });
         }
         names.Children.Add(titleRow);
-        names.Children.Add(new TextBlock { Text = account.DisplayName, FontSize = 11.5, Foreground = _theme.Muted, TextTrimming = TextTrimming.CharacterEllipsis });
+        var renews = snap?.RenewsAt is { } renewal && renewal > DateTimeOffset.Now
+            ? $"  ·  Renews {renewal.ToLocalTime().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}"
+            : "";
+        names.Children.Add(new TextBlock { Text = account.DisplayName + renews, FontSize = 11.5, Foreground = _theme.Muted, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(names, 1);
         header.Children.Add(names);
 
@@ -392,7 +395,7 @@ public partial class PanelWindow : Window
         if (withAccount && _app.Service.Accounts.Count(a => a.Kind == account.Kind) > 1) details.Add(account.DisplayName);
         if (line.ResetsAt is { } reset) details.Add($"Resets {Format.ResetIn(reset, now)} · {Format.ResetClock(reset, now)}");
         if (line.Expiries is { Count: > 0 } expiries && expiries.FirstOrDefault(e => e > now) is var next && next > now)
-            details.Add($"Next expires {Format.ResetIn(next, now)} · {Format.ResetClock(next, now)}");
+            details.Add($"{(expiries.All(e => e == next) ? "Expires" : "Next expires")} {Format.ResetIn(next, now)} · {Format.ResetClock(next, now)}");
         var paceText = PaceText(line, now, out var paceBrush);
         if (details.Count > 0 || paceText is not null)
         {

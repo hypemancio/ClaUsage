@@ -102,11 +102,15 @@ public static class DemoData
 
     private static UsageSnapshot WithResets(UsageSnapshot snapshot, DateTimeOffset now)
     {
-        snapshot.Lines.Add(ClaudeProvider.ParseGrants(ClaudeGrants(now))!.Line(now));
+        snapshot.Lines.AddRange(ClaudeProvider.ParseGrants(ClaudeGrants(now))!.Lines(now));
+        snapshot.RenewsAt = ClaudeProvider.NextRenewal(now.AddDays(-40), now);
         return snapshot;
     }
 
-    /// <summary>The <c>cedar_ember</c> block of a grants read: one grant with two resets, one used up, one expired.</summary>
+    /// <summary>
+    /// The <c>cedar_ember</c> block of a grants read: a full reset with two left, two Fable resets, one used up
+    /// and one expired.
+    /// </summary>
     public static JsonNode ClaudeGrants(DateTimeOffset now) => JsonNode.Parse($$"""
     {
       "eligible": true,
@@ -114,7 +118,11 @@ public static class DemoData
       "grants": [
         { "id": "grant_a", "resets_left": 2, "ends_at": "{{Iso(now.AddDays(5))}}", "clears": ["five_hour", "seven_day"] },
         { "id": "grant_b", "resets_left": 0, "ends_at": "{{Iso(now.AddDays(9))}}", "clears": ["five_hour"] },
-        { "id": "grant_c", "resets_left": 1, "ends_at": "{{Iso(now.AddDays(-1))}}", "clears": ["seven_day"] }
+        { "id": "grant_c", "resets_left": 1, "ends_at": "{{Iso(now.AddDays(-1))}}", "clears": ["seven_day"] },
+        { "id": "fable_a", "label": "New model launch: one Fable reset for Max", "resets_left": 1, "gives_back_weekly": true,
+          "ends_at": "{{Iso(now.AddDays(100))}}", "clears": ["five_hour", "seven_day_overage_included"] },
+        { "id": "fable_b", "label": "New model launch: one more Fable reset at 6 months' tenure", "resets_left": 1, "gives_back_weekly": true,
+          "ends_at": "{{Iso(now.AddDays(100))}}", "clears": ["five_hour", "seven_day_overage_included"] }
       ]
     }
     """)!;
@@ -145,11 +153,17 @@ public static class DemoData
         Expect(ClaudeProvider.FormatPlan("claude_team", "tier_5x") == "Team 5x", "Team 5x");
 
         var grants = ClaudeProvider.ParseGrants(ClaudeGrants(now))!;
-        var resets = grants.Line(now);
-        Expect(resets.Used == 2 && resets.Text == "2 available", "resets: counts live grants only (used-up and expired skipped)");
-        Expect(resets.Expiries is { Count: 2 } && resets.ActionId == "grant_a", "resets: two expiries, next grant claimable");
+        var resets = grants.Lines(now);
+        Expect(resets.Select(l => $"{l.Label}={l.Text}").SequenceEqual(new[] { "Full reset=2 available", "Fable reset=2 available" }),
+            "resets: one row per kind, live grants only (used-up and expired skipped)");
+        Expect(resets[0].Expiries is { Count: 2 } && resets[0].ActionId == "grant_a" && resets[1].ActionId is null, "resets: next grant's row claimable, the other not");
         Expect(grants.ConfirmDetail == "Refills your session and weekly limits now. This can't be undone.", "resets: confirmation names the windows");
-        Expect((grants with { Eligible = false }).Line(now).ActionId is null, "resets: ineligible offers no Use");
+        Expect((grants with { NextGrantId = "fable_a" }).ConfirmDetail.Contains("gives back your Fable use"), "resets: Fable confirmation");
+        Expect((grants with { Eligible = false }).Lines(now).Count == 0, "resets: ineligible shows no rows");
+        Expect(ClaudeProvider.IsResetsLine(resets[1]) && !ClaudeProvider.IsResetsLine(new MetricLine { Label = "Rate limit resets" }), "resets: rows recognised by name");
+        var renewal = ClaudeProvider.NextRenewal(new DateTimeOffset(2026, 1, 31, 10, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 2, 10, 0, 0, 0, TimeSpan.Zero));
+        Expect(renewal.ToLocalTime().Month == 2 && renewal.ToLocalTime().Day == 28, "renewal: monthly, clamped to the month's last day");
+        Expect(ClaudeProvider.NextRenewal(now.AddDays(-40), now) is var nr && nr > now && nr < now.AddDays(32), "renewal: next one within a month");
         Expect(ClaudeProvider.ParseGrants(JsonNode.Parse("""{ "eligible": true, "grants": [ { "id": "x" } ] }""")) is null, "resets: malformed grant ignores the block");
         ClaudeProvider.ClaimOutcome Claim(string json) => ClaudeProvider.MapClaimBody(JsonNode.Parse(json)).Outcome;
         Expect(Claim("""{ "result": "reset" }""") == ClaudeProvider.ClaimOutcome.Success, "claim: reset is success");

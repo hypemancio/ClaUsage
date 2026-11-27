@@ -117,8 +117,8 @@ public sealed class UsageService
     private void ApplyResetsLine(Account account)
     {
         if (Snapshot(account.Id) is not { } snap) return;
-        snap.Lines.RemoveAll(l => l.Label == ClaudeProvider.ResetsLabel);
-        if (ClaudeProvider.ResetsLine(account, DateTimeOffset.UtcNow) is { } line) snap.Lines.Add(line);
+        snap.Lines.RemoveAll(ClaudeProvider.IsResetsLine);
+        snap.Lines.AddRange(ClaudeProvider.ResetsLines(account, DateTimeOffset.UtcNow));
     }
 
     /// <summary>Spends one Claude rate-limit reset. The UI has already asked the user to confirm.</summary>
@@ -246,6 +246,7 @@ public sealed class UsageService
     {
         AccountId = account.Id,
         Plan = previous?.Plan,
+        RenewsAt = previous?.RenewsAt,
         Lines = previous?.Lines ?? new(),
         FetchedAt = previous?.FetchedAt,
         State = state,
@@ -437,7 +438,9 @@ public static class Format
         var today = now.ToLocalTime().Date;
         if (local.Date == today) return local.ToString("HH:mm");
         if (local.Date == today.AddDays(1)) return $"tomorrow {local:HH:mm}";
-        return local.ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        // Past a week a weekday is ambiguous: name the date.
+        var format = local.Date < today.AddDays(7) ? "ddd HH:mm" : "d MMM HH:mm";
+        return local.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public static string Ago(DateTimeOffset at, DateTimeOffset now)
