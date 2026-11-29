@@ -27,6 +27,7 @@ public static class Providers
         new CodexProvider(),
         new OpenRouterProvider(),
         new DeepSeekProvider(),
+        new GrokProvider(),
     };
 
     public static IUsageProvider For(ProviderKind kind) => All.First(p => p.Kind == kind);

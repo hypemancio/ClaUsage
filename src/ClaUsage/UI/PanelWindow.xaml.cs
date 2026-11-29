@@ -148,7 +148,7 @@ public partial class PanelWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "Sign in to Claude or Codex (ChatGPT account), or add an OpenRouter or DeepSeek key, to see your limits and spend here.",
+            Text = "Sign in to Claude or Codex (ChatGPT account), or add an OpenRouter, DeepSeek or Grok key, to see your limits and spend here.",
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             Foreground = _theme.Muted,
@@ -536,6 +536,8 @@ public partial class PanelWindow : Window
             menu.Items.Add(Item("Open OpenRouter credits", () => OAuthFlow.OpenBrowser(new Uri("https://openrouter.ai/settings/credits"))));
         if (account.Kind == ProviderKind.DeepSeek)
             menu.Items.Add(Item("Open DeepSeek top up", () => OAuthFlow.OpenBrowser(Providers.DeepSeekProvider.TopUpPage)));
+        if (account.Kind == ProviderKind.Grok)
+            menu.Items.Add(Item("Open xAI console", () => OAuthFlow.OpenBrowser(Providers.GrokProvider.TopUpPage)));
 
         var labels = snap?.Lines.Select(l => l.Label).Distinct().ToList() ?? new();
         if (labels.Count > 0)

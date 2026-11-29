@@ -15,6 +15,7 @@ public static class DemoData
         new Account { Id = "demo-codex", Kind = ProviderKind.Codex, Label = "you@example.com" },
         new Account { Id = "demo-openrouter", Kind = ProviderKind.OpenRouter, Label = "OpenRouter Account" },
         new Account { Id = "demo-deepseek", Kind = ProviderKind.DeepSeek, Label = "DeepSeek ···a1b2" },
+        new Account { Id = "demo-grok", Kind = ProviderKind.Grok, Label = "Grok ···c3d4" },
     };
 
     public static UsageSnapshot For(Account account, DateTimeOffset now) => account.Kind switch
@@ -24,6 +25,12 @@ public static class DemoData
         ProviderKind.OpenRouter => OpenRouterProvider.Map(OpenRouterKey()["data"]!, OpenRouterCredits(), OpenRouterKeys(),
             OpenRouterProvider.MapActivity(OpenRouterActivity(now), now), now),
         ProviderKind.DeepSeek => DeepSeekProvider.Map(DeepSeekBalance()),
+        ProviderKind.Grok => new UsageSnapshot
+        {
+            Plan = "Prepaid",
+            Lines = new[] { new MetricLine { Label = "Balance", Kind = MetricKind.Value, Used = GrokProvider.MapBalance(GrokBalance()), Unit = "USD", IsCurrency = true } }
+                .Concat(GrokProvider.MapSpend(GrokUsage(now.ToLocalTime().Date), now.ToLocalTime().Date)).ToList(),
+        },
         _ => new UsageSnapshot(),
     };
 
@@ -99,6 +106,30 @@ public static class DemoData
         { "is_available": true, "balance_infos": [
           { "currency": "USD", "total_balance": "18.40", "granted_balance": "3.40", "topped_up_balance": "15.00" } ] }
         """)!;
+
+    /// <summary>Two purchases ($25 and $10) and $7.60 of spend: $27.40 left.</summary>
+    public static JsonNode GrokBalance() => JsonNode.Parse("""
+        { "changes": [
+          { "changeOrigin": "PURCHASE", "amount": { "val": "-2500" } },
+          { "changeOrigin": "PURCHASE", "amount": { "val": "-1000" } },
+          { "changeOrigin": "SPEND", "amount": { "val": "760" } } ],
+          "total": { "val": "-2740" } }
+        """)!;
+
+    /// <summary>Daily spend in two groups: today, yesterday and 40 days ago (outside the month).</summary>
+    public static JsonNode GrokUsage(DateTime today)
+    {
+        string Day(DateTime d) => d.ToString("yyyy-MM-dd'T'00:00:00'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return JsonNode.Parse($$"""
+        { "limitReached": false, "timeSeries": [
+          { "group": ["Chat grok-4"], "dataPoints": [
+            { "timestamp": "{{Day(today.AddDays(-40))}}", "values": [9.0] },
+            { "timestamp": "{{Day(today.AddDays(-1))}}", "values": [1.25] },
+            { "timestamp": "{{Day(today)}}", "values": [0.5] } ] },
+          { "group": ["Image grok-2-image"], "dataPoints": [
+            { "timestamp": "{{Day(today)}}", "values": [0.25] } ] } ] }
+        """)!;
+    }
 
     private static UsageSnapshot WithResets(UsageSnapshot snapshot, DateTimeOffset now)
     {
@@ -223,6 +254,15 @@ public static class DemoData
         Expect(yuan.Plan == "No balance" && yuan.Lines.Select(l => $"{l.Label}={Format.Value(l)}")
                .SequenceEqual(new[] { "Balance (CNY)=¥0.00", "Balance (USD)=$2.50" }), "DeepSeek per-currency rows, empty account");
 
+        Expect(Math.Abs(GrokProvider.MapBalance(GrokBalance()) - 27.40) < 0.001, "Grok balance is the opposite of the cents total");
+        var grokDay = new DateTime(2026, 11, 18); // a Wednesday: yesterday is in the same week and month
+        var grokSpend = GrokProvider.MapSpend(GrokUsage(grokDay), grokDay);
+        sb.AppendLine("Grok: " + string.Join(", ", grokSpend.Select(l => $"{l.Label}={Format.Value(l)}")));
+        Expect(grokSpend.Select(l => $"{l.Label}={Format.Value(l)}").SequenceEqual(new[] { "Today=$0.75", "This week=$2.00", "This month=$2.00" }),
+            "Grok spend sums groups by day, week and month");
+        Expect(GrokProvider.TeamId(JsonNode.Parse("""{ "scope": "SCOPE_TEAM", "scopeId": "t1", "teamId": "old" }""")) == "t1"
+               && GrokProvider.TeamId(JsonNode.Parse("""{ "teamId": "t2" }""")) == "t2"
+               && GrokProvider.TeamId(JsonNode.Parse("""{ "scope": "SCOPE_ORGANIZATION", "scopeId": "o1" }""")) is null, "Grok team from the key check");
         Expect(Account.Mask("mario.rossi@gmail.com") == "m•••@gmail.com" && Account.Mask("OpenRouter Account") == "OpenRouter Account", "email masking");
         Expect(UsageService.IsBalance(deepseek.Lines[0]) && !UsageService.IsBalance(deepseek.Lines[1]), "balance rows feed the low-balance alert");
         var noCodexResets = CodexProvider.MapUsage(JsonNode.Parse("""{ "rate_limit_reset_credits": { "available_count": 0 } }""")!, _ => null, now);

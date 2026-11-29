@@ -330,7 +330,7 @@ public partial class App : Application
         {
             stdout.WriteLine("ClaUsage                         Start the tray app.");
             stdout.WriteLine("ClaUsage --background            Start without opening the panel.");
-            stdout.WriteLine("ClaUsage --json [claude|codex|openrouter]   Print the last usage read by the tray app as JSON.");
+            stdout.WriteLine("ClaUsage --json [claude|codex|openrouter|deepseek|grok]   Print the last usage read by the tray app as JSON.");
             stdout.WriteLine("ClaUsage --demo                  Run with sample data, no sign-in.");
             stdout.WriteLine("ClaUsage --selftest              Check the response parsers against sample data.");
             return;

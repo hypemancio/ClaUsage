@@ -183,9 +183,10 @@ public sealed class SignInWindow : ThemedWindow, ILoginUi
             list.Children.Add(ProviderTile(provider.Kind, provider.Kind switch
             {
                 ProviderKind.Claude => "Session, weekly and model limits, extra usage",
-                ProviderKind.Codex => "ChatGPT account: Codex session, weekly, Spark, credits (not chat messages)",
+                ProviderKind.Codex => "ChatGPT sign-in: Codex limits and credits, not chat",
                 ProviderKind.OpenRouter => "API key: balance, spend, key limit, budget",
                 ProviderKind.DeepSeek => "API key: balance, granted and topped-up credit",
+                ProviderKind.Grok => "xAI management key: prepaid credit, spend",
                 _ => "",
             }));
         }
@@ -439,7 +440,7 @@ public sealed class SettingsWindow : ThemedWindow
         root.Children.Add(Row("Almost used up at", critical, null));
         var lowBalance = Combo(new[] { 0d, 1, 2, 5, 10, 20 }.Select(v => (v == 0 ? "Off" : $"Below {v:0}", (object)v)), settings.LowBalance);
         lowBalance.SelectionChanged += (_, _) => { settings.LowBalance = (double)((ComboBoxItem)lowBalance.SelectedItem).Tag; _app.Service.NotifySettingsChanged(); };
-        root.Children.Add(Row("Low API balance", lowBalance, "OpenRouter and DeepSeek, in the account's currency."));
+        root.Children.Add(Row("Low API balance", lowBalance, "OpenRouter, DeepSeek and Grok, in the account's currency."));
 
         root.Children.Add(Check("Notify when a limit runs low", settings.Notifications, v => settings.Notifications = v));
         root.Children.Add(Check("Show even-pace marker on bars", settings.ShowPace, v => settings.ShowPace = v));

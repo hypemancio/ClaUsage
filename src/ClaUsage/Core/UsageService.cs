@@ -285,7 +285,7 @@ public sealed class UsageService
         }
     }
 
-    /// <summary>A prepaid balance row of an API-key provider (OpenRouter, DeepSeek).</summary>
+    /// <summary>A prepaid balance row of an API-key provider (OpenRouter, DeepSeek, Grok).</summary>
     public static bool IsBalance(MetricLine line) =>
         line.Kind == MetricKind.Value && line.IsCurrency && line.Label.StartsWith("Balance", StringComparison.Ordinal);
 

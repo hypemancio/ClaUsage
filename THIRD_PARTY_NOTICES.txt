@@ -25,7 +25,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------
 
-The DeepSeek mark is drawn from the LobeHub icon set.
+The DeepSeek and Grok marks are drawn from the LobeHub icon set.
 https://github.com/lobehub/lobe-icons
 
 MIT License

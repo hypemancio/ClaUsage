@@ -66,6 +66,7 @@ public sealed class Theme
         ProviderKind.Codex => B("#0D0D0D"),
         ProviderKind.OpenRouter => B("#6467F2"),
         ProviderKind.DeepSeek => B("#4D6BFE"),
+        ProviderKind.Grok => B("#000000"),
         _ => B("#888888"),
     };
 

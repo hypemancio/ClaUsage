@@ -8,12 +8,13 @@ public enum ProviderKind
     Codex,
     OpenRouter,
     DeepSeek,
+    Grok,
 }
 
 public static class ProviderKindExtensions
 {
     /// <summary>API-key providers have no sign-in to renew; a refused key is replaced.</summary>
-    public static bool UsesApiKey(this ProviderKind kind) => kind is ProviderKind.OpenRouter or ProviderKind.DeepSeek;
+    public static bool UsesApiKey(this ProviderKind kind) => kind is ProviderKind.OpenRouter or ProviderKind.DeepSeek or ProviderKind.Grok;
 
     public static string DisplayName(this ProviderKind kind) => kind switch
     {
@@ -21,6 +22,7 @@ public static class ProviderKindExtensions
         ProviderKind.Codex => "Codex",
         ProviderKind.OpenRouter => "OpenRouter",
         ProviderKind.DeepSeek => "DeepSeek",
+        ProviderKind.Grok => "Grok",
         _ => kind.ToString(),
     };
 
@@ -30,6 +32,7 @@ public static class ProviderKindExtensions
         ProviderKind.Codex => "codex",
         ProviderKind.OpenRouter => "openrouter",
         ProviderKind.DeepSeek => "deepseek",
+        ProviderKind.Grok => "grok",
         _ => kind.ToString().ToLowerInvariant(),
     };
 }

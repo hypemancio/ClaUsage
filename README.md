@@ -27,6 +27,7 @@ senza dipendenze esterne.
 | Codex (account ChatGPT) | Browser (OAuth OpenAI, porta 1455), fallback device code | Session, Weekly, Spark, Rate limit resets, Credits, Credit limit, piano |
 | OpenRouter | API key (Management o standard) | Balance, Today, Yesterday, This week, This month, Prior 30 days, Key limit, Budget, Free requests |
 | DeepSeek | API key | Balance, Topped up, Granted (USD o CNY), stato del saldo |
+| Grok (xAI) | Management key | Balance prepagato, spesa Today, This week, This month |
 
 Con una **Management key** (da openrouter.ai/settings/management-keys) vedi tutto l'account: saldo e spesa
 sommata su tutte le chiavi. Con una **chiave standard** vedi solo la sua spesa e i suoi limiti. Giorni, budget
@@ -35,6 +36,10 @@ offre **Replace key**.
 
 DeepSeek usa l'endpoint ufficiale `/user/balance`: basta una qualsiasi API key (da platform.deepseek.com/api_keys).
 Mostra il saldo per valuta, diviso tra credito ricaricato e credito omaggio. DeepSeek non espone lo storico della spesa.
+
+Grok usa la Management API ufficiale di xAI (management-api.x.ai), che richiede una **management key**
+(console.x.ai, Settings › Management keys), non una normale API key. Mostra il credito prepagato rimasto
+e la spesa in dollari. I crediti promozionali non sono inclusi nel saldo.
 
 Il token Claude ha scope `user:profile`: legge uso e profilo, non può eseguire modelli né creare chiavi.
 ClaUsage non legge le credenziali di Claude Code, Codex o altri tool: ogni account fa il proprio login.
@@ -83,7 +88,7 @@ Opzioni da riga di comando:
 ```
 ClaUsage                         Avvia la tray app
 ClaUsage --background            Avvia senza aprire il pannello (usato dall'avvio automatico)
-ClaUsage --json [claude|codex|openrouter|deepseek]   Stampa l'ultimo uso letto, in JSON
+ClaUsage --json [claude|codex|openrouter|deepseek|grok]   Stampa l'ultimo uso letto, in JSON
 ClaUsage --demo                  Dati di esempio, nessun login
 ClaUsage --selftest              Verifica parser e callback OAuth
 ClaUsage --uninstall [--silent]  Disinstalla (usato da Impostazioni › App)
@@ -116,7 +121,7 @@ GitHub Actions esegue il selftest, compila `ClaUsage.exe`, `ClaUsage-standalone.
 
 ## Loghi
 
-I loghi di Claude, OpenAI, OpenRouter e DeepSeek servono solo a indicare a quale servizio appartiene un account.
+I loghi di Claude, OpenAI, OpenRouter, DeepSeek e Grok servono solo a indicare a quale servizio appartiene un account.
 Sono marchi dei rispettivi proprietari. ClaUsage non è affiliato né approvato da loro.
 
 ## Struttura
@@ -124,7 +129,7 @@ Sono marchi dei rispettivi proprietari. ClaUsage non è affiliato né approvato 
 ```
 src/ClaUsage/
   Core/       modelli, storage DPAPI, OAuth (PKCE + server loopback), servizio di refresh, dati demo
-  Providers/  ClaudeProvider, CodexProvider, OpenRouterProvider, DeepSeekProvider
+  Providers/  ClaudeProvider, CodexProvider, OpenRouterProvider, DeepSeekProvider, GrokProvider
   UI/         pannello, finestre di login e settings, icona tray
 installer/ClaUsage.Setup/   setup (.NET Framework 4.8) con ClaUsage.exe incorporato
 ```
