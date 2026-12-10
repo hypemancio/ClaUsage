@@ -470,4 +470,15 @@ public static class Format
         MetricKind.Progress => $"{line.Used:0} / {line.Limit:0} {line.Unit}".TrimEnd(),
         _ => line.Text ?? (line.IsCurrency ? Money(line.Used, line.Unit) : $"{line.Used:0}"),
     };
+
+    /// <summary>"512 MB", "1.4 GB", "1.82 TB": binary units, as Task Manager shows them.</summary>
+    public static string Bytes(long bytes)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        double gb = bytes / 1024.0 / 1024 / 1024;
+        if (gb >= 1000) return (gb / 1024).ToString("0.00", inv) + " TB";
+        if (gb >= 100) return gb.ToString("0", inv) + " GB";
+        if (gb >= 1) return gb.ToString("0.0", inv) + " GB";
+        return (bytes / 1024.0 / 1024).ToString("0", inv) + " MB";
+    }
 }

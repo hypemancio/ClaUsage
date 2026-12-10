@@ -17,6 +17,10 @@ public partial class PanelWindow : Window
     private readonly App _app;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(20) };
     private Theme _theme = Theme.Current();
+    private readonly DispatcherTimer _pcTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private SystemMonitor? _monitor;
+    private SystemStats? _pcStats;
+    private bool _sampling;
 
     /// <summary>When the panel last hid itself on losing focus; a tray click right after must not reopen it.</summary>
     public DateTime LastAutoHide { get; private set; } = DateTime.MinValue;
@@ -27,6 +31,7 @@ public partial class PanelWindow : Window
         InitializeComponent();
         _app.Service.Changed += () => { if (IsVisible) Render(); };
         _clock.Tick += (_, _) => Render();
+        _pcTimer.Tick += (_, _) => _ = SamplePc();
         Deactivated += (_, _) =>
         {
             if (!IsVisible || _menuOpen) return;
@@ -60,12 +65,55 @@ public partial class PanelWindow : Window
         Activate();
         Focus();
         _clock.Start();
+        UpdatePcSampling();
     }
 
     public void HidePanel()
     {
         _clock.Stop();
         Hide();
+        UpdatePcSampling();
+    }
+
+    /// <summary>Opens the panel on the PC tab.</summary>
+    public void ShowPc()
+    {
+        TabPc.IsChecked = true;
+        ShowPanel();
+    }
+
+    /// <summary>Reads the PC only while its tab is on screen; the monitor is dropped when the panel hides.</summary>
+    private void UpdatePcSampling()
+    {
+        if (IsVisible && TabPc.IsChecked == true)
+        {
+            if (_pcTimer.IsEnabled) return;
+            _pcTimer.Start();
+            _ = SamplePc();
+        }
+        else
+        {
+            _pcTimer.Stop();
+            if (!IsVisible) { _monitor?.Dispose(); _monitor = null; _pcStats = null; }
+        }
+    }
+
+    private async Task SamplePc()
+    {
+        if (_sampling) return;
+        _sampling = true;
+        try
+        {
+            var first = _monitor is null;
+            _monitor ??= await Task.Run(() => new SystemMonitor());
+            if (first) await Task.Delay(500); // rates need a second reading
+            var monitor = _monitor;
+            if (monitor is null) return;
+            _pcStats = await Task.Run(monitor.Sample);
+            if (IsVisible && TabPc.IsChecked == true) Render();
+        }
+        catch (Exception e) { Log.Write("PC stats failed: " + e.Message); }
+        finally { _sampling = false; }
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -74,11 +122,13 @@ public partial class PanelWindow : Window
         else if (e.Key == Key.F5 || (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control)) _ = _app.Service.RefreshAll(force: true);
         else if (e.Key == Key.D1 && Keyboard.Modifiers == ModifierKeys.Control) TabPriority.IsChecked = true;
         else if (e.Key == Key.D2 && Keyboard.Modifiers == ModifierKeys.Control) TabAll.IsChecked = true;
+        else if (e.Key == Key.D3 && Keyboard.Modifiers == ModifierKeys.Control) TabPc.IsChecked = true;
     }
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
         if (IsLoaded) Render();
+        UpdatePcSampling();
     }
 
     // ---------------------------------------------------------------- rendering
@@ -93,7 +143,11 @@ public partial class PanelWindow : Window
         if (_app.Updater.Available is { } release)
             Cards.Children.Add(UpdateBanner(release));
 
-        if (service.Accounts.Count == 0)
+        if (TabPc.IsChecked == true)
+        {
+            RenderPc();
+        }
+        else if (service.Accounts.Count == 0)
         {
             Cards.Children.Add(EmptyState());
         }
@@ -107,6 +161,7 @@ public partial class PanelWindow : Window
         }
 
         RefreshButton.IsEnabled = !service.IsRefreshing;
+        if (TabPc.IsChecked == true) { FooterText.Text = "Live, every 2 s  ·  Ctrl+Alt+U toggles this panel"; return; }
         FooterText.Text = service.IsRefreshing
             ? "Refreshing…"
             : service.LastUpdated is { } at ? $"Updated {Format.Ago(at, now)}  ·  Ctrl+Alt+U toggles this panel" : "Ctrl+Alt+U toggles this panel";
@@ -215,6 +270,92 @@ public partial class PanelWindow : Window
                 Margin = new Thickness(0, 26, 0, 26),
             });
         }
+    }
+
+    // ---------------------------------------------------------------- PC
+
+    private void RenderPc()
+    {
+        if (_pcStats is not { } pc)
+        {
+            Cards.Children.Add(new TextBlock { Text = "Reading this PC…", Foreground = _theme.Muted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 26) });
+            return;
+        }
+
+        var card = CardBorder();
+        var stack = new StackPanel();
+        stack.Children.Add(PcRow("CPU", pc.CpuPercent / 100, $"{pc.CpuPercent:0}%", $"{Environment.ProcessorCount} logical processors"));
+        stack.Children.Add(PcRow("Memory", Ratio(pc.MemoryUsed, pc.MemoryTotal), $"{Format.Bytes(pc.MemoryUsed)} / {Format.Bytes(pc.MemoryTotal)}",
+            $"{Format.Bytes(pc.MemoryTotal - pc.MemoryUsed)} free"));
+        if (pc.GpuPercent is { } gpu)
+        {
+            var vram = pc.GpuMemoryUsed is { } used
+                ? pc.GpuMemoryTotal is { } total ? $"Video memory {Format.Bytes(used)} / {Format.Bytes(total)}" : $"Video memory {Format.Bytes(used)}"
+                : null;
+            stack.Children.Add(PcRow("GPU", gpu / 100, $"{gpu:0}%", vram));
+        }
+        if (pc.DiskActivePercent is { } disk)
+            stack.Children.Add(PcRow("Disk activity", disk / 100, $"{disk:0}%", null));
+        card.Child = stack;
+        Cards.Children.Add(card);
+
+        if (pc.Drives.Count > 0)
+        {
+            Cards.Children.Add(SectionTitle("Drives"));
+            var drives = CardBorder();
+            var list = new StackPanel();
+            foreach (var d in pc.Drives)
+                list.Children.Add(PcRow(d.Name, Ratio(d.Used, d.Total), $"{Format.Bytes(d.Used)} / {Format.Bytes(d.Total)}", $"{Format.Bytes(d.Total - d.Used)} free"));
+            drives.Child = list;
+            Cards.Children.Add(drives);
+        }
+
+        var top = pc.TopProcesses.Take(6).ToList();
+        if (top.Count > 0)
+        {
+            Cards.Children.Add(SectionTitle("Top processes"));
+            var procs = CardBorder();
+            procs.Padding = new Thickness(12, 8, 12, 8);
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+            for (var i = 0; i < top.Count; i++)
+            {
+                var p = top[i];
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var name = new TextBlock { Text = p.Count > 1 ? $"{p.Name} ×{p.Count}" : p.Name, Foreground = _theme.Text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 2) };
+                var cpu = new TextBlock { Text = p.CpuPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%", Foreground = p.CpuPercent >= 50 ? _theme.Warn : _theme.Text, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
+                var mem = new TextBlock { Text = Format.Bytes(p.Memory), Foreground = _theme.Muted, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
+                Grid.SetRow(name, i); Grid.SetRow(cpu, i); Grid.SetRow(mem, i);
+                Grid.SetColumn(cpu, 1); Grid.SetColumn(mem, 2);
+                grid.Children.Add(name); grid.Children.Add(cpu); grid.Children.Add(mem);
+            }
+            procs.Child = grid;
+            Cards.Children.Add(procs);
+        }
+    }
+
+    private static double Ratio(long used, long total) => total > 0 ? Math.Clamp((double)used / total, 0, 1) : 0;
+
+    /// <summary>A load row: warn from 75%, critical from 90%.</summary>
+    private UIElement PcRow(string label, double fraction, string value, string? detail)
+    {
+        fraction = Math.Clamp(fraction, 0, 1);
+        var brush = fraction >= 0.9 ? _theme.Critical : fraction >= 0.75 ? _theme.Warn : _theme.Ok;
+        var root = new StackPanel { Margin = new Thickness(0, 2, 0, 8) };
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new TextBlock { Text = label, Foreground = _theme.Text });
+        var text = new TextBlock { Text = value, FontWeight = FontWeights.SemiBold, Foreground = fraction >= 0.75 ? brush : _theme.Text, Margin = new Thickness(8, 0, 0, 0) };
+        Grid.SetColumn(text, 1);
+        head.Children.Add(text);
+        root.Children.Add(head);
+        root.Children.Add(Bar(fraction, null, brush));
+        if (detail is not null)
+            root.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = _theme.Muted, Margin = new Thickness(0, 3, 0, 0) });
+        return root;
     }
 
     /// <summary>More than 10 points ahead of an even pace while still under the warn threshold.</summary>

@@ -268,6 +268,27 @@ public static class DemoData
         var noCodexResets = CodexProvider.MapUsage(JsonNode.Parse("""{ "rate_limit_reset_credits": { "available_count": 0 } }""")!, _ => null, now);
         Expect(noCodexResets.Lines.Count == 0, "no resets row at 0 available");
 
+        // PC stats: GPU engines summed across processes, busiest engine wins; byte formatting.
+        Expect(SystemMonitor.EngineKey("pid_12_luid_0x0_0x1_phys_0_eng_3_engtype_3D") == "luid_0x0_0x1_phys_0_eng_3", "GPU engine key");
+        Expect(Math.Abs(SystemMonitor.GpuBusiest(new()
+        {
+            ["pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 20,
+            ["pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D"] = 15,
+            ["pid_1_luid_0x0_0x1_phys_0_eng_5_engtype_VideoDecode"] = 30,
+        }) - 35) < 0.001, "GPU busiest engine 35%");
+        Expect(Format.Bytes(512L << 20) == "512 MB" && Format.Bytes(3L << 29) == "1.5 GB" && Format.Bytes(2000L << 30) == "1.95 TB", "byte format");
+        try
+        {
+            using var monitor = new SystemMonitor();
+            var pc = monitor.Sample();
+            sb.AppendLine($"PC cpu={pc.CpuPercent:0}% mem={Format.Bytes(pc.MemoryUsed)}/{Format.Bytes(pc.MemoryTotal)} gpu={pc.GpuPercent:0}% vram={pc.GpuMemoryUsed}/{pc.GpuMemoryTotal} disk={pc.DiskActivePercent:0}% drives={pc.Drives.Count} procs={pc.TopProcesses.Count}");
+            Expect(pc.MemoryTotal > 0 && pc.MemoryUsed > 0 && pc.Drives.Count > 0 && pc.TopProcesses.Count > 0, "PC sample reads memory, drives, processes");
+        }
+        catch (Exception e)
+        {
+            Expect(false, $"PC sample: {e.Message}");
+        }
+
         // Loopback OAuth callback: a real HTTP round trip on 127.0.0.1 and on "localhost".
         try
         {

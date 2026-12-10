@@ -141,6 +141,7 @@ public partial class App : Application
         var open = e.Args.SkipWhile(a => a != "--open").Skip(1).FirstOrDefault();
         if (open == "settings") { ShowSettings(); return; }
         if (open == "signin") { ShowSignIn(null); return; }
+        if (open == "pc") { _panel.ShowPc(); return; }
 
         var background = e.Args.Contains("--background");
         if (!background && Service.Accounts.Count == 0) ShowSignIn(null);

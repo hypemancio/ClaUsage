@@ -90,6 +90,9 @@
                     <RadioButton x:Name="TabAll" Style="{StaticResource TabButton}" GroupName="Tabs" IsChecked="True" Checked="Tab_Checked">
                         <TextBlock Text="All usage" FontWeight="SemiBold" />
                     </RadioButton>
+                    <RadioButton x:Name="TabPc" Style="{StaticResource TabButton}" GroupName="Tabs" Checked="Tab_Checked">
+                        <TextBlock Text="PC" FontWeight="SemiBold" />
+                    </RadioButton>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Refresh (F5)" Click="Refresh_Click" />

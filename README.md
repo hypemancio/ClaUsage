@@ -13,6 +13,9 @@ senza dipendenze esterne.
     prima del reset.
   - **Priority**: solo ciò che conta. Account da ri-autenticare, limiti esauriti, in esaurimento, o
     consumati troppo in fretta.
+  - **PC**: carico della macchina mentre lavori. CPU, memoria, GPU e memoria video, attività disco,
+    spazio dei dischi e i processi più pesanti raggruppati per nome (es. `node ×12`, `claude ×18`).
+    Si aggiorna ogni 2 secondi, e solo mentre la scheda è aperta. Ctrl+1/2/3 cambia scheda.
 - **Notifiche** quando un limite supera la soglia "Running low" (70%) e "Almost used up" (90%).
 - **Tasto destro su una scheda**: aggiorna, rinomina, rifai login, nascondi metriche, sposta, rimuovi.
 - **Più account** per provider. Lo stesso login non viene aggiunto due volte.
