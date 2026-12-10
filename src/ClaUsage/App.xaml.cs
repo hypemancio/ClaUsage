@@ -41,6 +41,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Hardware sensors: the elevated helper and its setup (see Core/Sensors.cs). No tray, no windows.
+        if (e.Args.Contains("--sensors"))
+        {
+            new Thread(() => { Sensors.RunHelper(); Dispatcher.BeginInvoke(() => Shutdown(0)); }) { IsBackground = true, Name = "sensors" }.Start();
+            return;
+        }
+        if (e.Args.Contains("--install-sensors")) { Shutdown(Sensors.Install()); return; }
+        if (e.Args.Contains("--uninstall-sensors")) { Shutdown(Sensors.Uninstall()); return; }
+
         if (e.Args.Contains("--json") || e.Args.Contains("--help") || e.Args.Contains("--selftest"))
         {
             RunCli(e.Args);
@@ -378,6 +387,8 @@ public partial class App : Application
         var deleteData = !silent && AppDialog.Confirm(null, "Delete your sign-ins too?",
             "Your accounts, tokens and settings are still saved on this PC.", "Delete them",
             "Keep them to be signed in right away if you install ClaUsage again.", AppDialog.Tone.Danger, cancelText: "Keep them");
+        // The sensors helper sits in Program Files with an elevated task; removing it needs one UAC prompt.
+        if (Sensors.IsInstalled) Sensors.RunElevated("--uninstall-sensors").GetAwaiter().GetResult();
         InstallInfo.Uninstall(deleteData);
         if (!silent) AppDialog.Notice(null, "ClaUsage is uninstalled", "Thanks for using it.");
         return 0;

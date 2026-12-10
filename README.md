@@ -16,6 +16,14 @@ senza dipendenze esterne.
   - **PC**: carico della macchina mentre lavori. CPU, memoria, GPU e memoria video, attività disco,
     spazio dei dischi e i processi più pesanti raggruppati per nome (es. `node ×12`, `claude ×18`).
     Si aggiorna ogni 2 secondi, e solo mentre la scheda è aperta. Ctrl+1/2/3 cambia scheda.
+    Le schede NVIDIA mostrano anche temperatura, consumo, ventola e frequenza, senza permessi.
+  - **Sensori hardware** (opzionali, "Enable" in fondo alla scheda PC): temperature e consumo CPU,
+    temperatura e salute dei dischi, temperatura RAM, ventole. Servono i permessi di amministratore, quindi
+    ClaUsage copia sé stessa in `Program Files\ClaUsage\Sensors` e registra l'attività pianificata
+    "ClaUsage Sensors", che parte elevata all'accesso. L'app resta un processo normale e chiede le
+    letture all'helper su una named pipe. Le letture usano [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor);
+    per la CPU serve anche il driver [PawnIO](https://pawnio.eu), da installare a parte.
+    "Remove helper" toglie tutto; anche la disinstallazione di ClaUsage lo rimuove.
 - **Notifiche** quando un limite supera la soglia "Running low" (70%) e "Almost used up" (90%).
 - **Tasto destro su una scheda**: aggiorna, rinomina, rifai login, nascondi metriche, sposta, rimuovi.
 - **Più account** per provider. Lo stesso login non viene aggiunto due volte.

@@ -49,3 +49,21 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------------
+
+Hardware sensors (the optional elevated helper) use these libraries, unmodified:
+
+LibreHardwareMonitorLib - Mozilla Public License 2.0
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+DiskInfoToolkit - Mozilla Public License 2.0
+https://github.com/Blacktempel/DiskInfoToolkit
+RAMSPDToolkit - Mozilla Public License 2.0
+https://github.com/Blacktempel/RAMSPDToolkit
+HidSharp - Apache License 2.0
+https://www.zer7.com/software/hidsharp
+
+Their source code is available at the links above. The MPL 2.0 text is at
+https://mozilla.org/MPL/2.0/ and the Apache 2.0 text at https://www.apache.org/licenses/LICENSE-2.0
+
+CPU sensors go through the PawnIO driver (https://pawnio.eu), which is installed separately.

@@ -21,6 +21,8 @@ public sealed class SystemStats
     public double? DiskActivePercent { get; init; }
     public List<DriveStat> Drives { get; init; } = new();
     public List<ProcessStat> TopProcesses { get; init; } = new();
+    /// <summary>NVIDIA cards read through NVML; empty for other GPUs.</summary>
+    public List<GpuSensors> Gpus { get; init; } = new();
 }
 
 /// <summary>
@@ -36,6 +38,7 @@ public sealed class SystemMonitor : IDisposable
     private readonly Pdh? _vram = Pdh.TryOpen(@"\GPU Adapter Memory(*)\Dedicated Usage");
     private readonly Pdh? _disk = Pdh.TryOpen(@"\PhysicalDisk(_Total)\% Idle Time");
     private readonly long? _vramTotal = DedicatedVideoMemory();
+    private readonly NvidiaGpu? _nvidia = NvidiaGpu.TryOpen();
 
     public SystemMonitor() => Sample();
 
@@ -55,6 +58,7 @@ public sealed class SystemMonitor : IDisposable
             DiskActivePercent = _disk?.Values() is { Count: > 0 } idle ? Math.Clamp(100 - idle.Values.First(), 0, 100) : null,
             Drives = Drives(),
             TopProcesses = Processes(),
+            Gpus = _nvidia?.Read() ?? new(),
         };
     }
 
@@ -170,7 +174,7 @@ public sealed class SystemMonitor : IDisposable
 
     public void Dispose()
     {
-        _gpu?.Dispose(); _vram?.Dispose(); _disk?.Dispose();
+        _gpu?.Dispose(); _vram?.Dispose(); _disk?.Dispose(); _nvidia?.Dispose();
     }
 
     // ---------------------------------------------------------------- native

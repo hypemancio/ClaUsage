@@ -277,11 +277,14 @@ public static class DemoData
             ["pid_1_luid_0x0_0x1_phys_0_eng_5_engtype_VideoDecode"] = 30,
         }) - 35) < 0.001, "GPU busiest engine 35%");
         Expect(Format.Bytes(512L << 20) == "512 MB" && Format.Bytes(3L << 29) == "1.5 GB" && Format.Bytes(2000L << 30) == "1.95 TB", "byte format");
+        var report = SensorReport.Parse("""{"version":"0.7.0","hardware":[{"name":"Intel Core i9","type":"Cpu","sensors":[{"name":"CPU Package","type":"Temperature","value":61.5},{"name":"CPU Package","type":"Power","value":95.2},{"name":"Bad","type":"Clock","value":null}]},{"name":"Samsung SSD","type":"Storage","sensors":[{"name":"Percentage Used","type":"Level","value":3}]}]}""");
+        Expect(report is { Version: "0.7.0" } && report.OfType("Cpu").Single().Named("Temperature", "Core (Tctl/Tdie)", "CPU Package") == 61.5
+            && report.OfType("Cpu").Single().Sensors.Count == 2 && report.OfType("Storage").Single().Named("Level", "Percentage Used") == 3, "sensor report parse");
         try
         {
             using var monitor = new SystemMonitor();
             var pc = monitor.Sample();
-            sb.AppendLine($"PC cpu={pc.CpuPercent:0}% mem={Format.Bytes(pc.MemoryUsed)}/{Format.Bytes(pc.MemoryTotal)} gpu={pc.GpuPercent:0}% vram={pc.GpuMemoryUsed}/{pc.GpuMemoryTotal} disk={pc.DiskActivePercent:0}% drives={pc.Drives.Count} procs={pc.TopProcesses.Count}");
+            sb.AppendLine($"PC cpu={pc.CpuPercent:0}% mem={Format.Bytes(pc.MemoryUsed)}/{Format.Bytes(pc.MemoryTotal)} gpu={pc.GpuPercent:0}% vram={pc.GpuMemoryUsed}/{pc.GpuMemoryTotal} disk={pc.DiskActivePercent:0}% drives={pc.Drives.Count} procs={pc.TopProcesses.Count} nvidia={string.Join(",", pc.Gpus.Select(g => $"{g.Name} {g.TemperatureC}C {g.PowerW:0}W"))}");
             Expect(pc.MemoryTotal > 0 && pc.MemoryUsed > 0 && pc.Drives.Count > 0 && pc.TopProcesses.Count > 0, "PC sample reads memory, drives, processes");
         }
         catch (Exception e)

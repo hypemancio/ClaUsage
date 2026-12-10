@@ -20,6 +20,8 @@ public partial class PanelWindow : Window
     private readonly DispatcherTimer _pcTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private SystemMonitor? _monitor;
     private SystemStats? _pcStats;
+    private SensorReport? _sensors;
+    private bool _sensorsBusy;
     private bool _sampling;
 
     /// <summary>When the panel last hid itself on losing focus; a tray click right after must not reopen it.</summary>
@@ -110,6 +112,7 @@ public partial class PanelWindow : Window
             var monitor = _monitor;
             if (monitor is null) return;
             _pcStats = await Task.Run(monitor.Sample);
+            _sensors = Sensors.IsInstalled ? await Task.Run(() => Sensors.Read(700)) : null;
             if (IsVisible && TabPc.IsChecked == true) Render();
         }
         catch (Exception e) { Log.Write("PC stats failed: " + e.Message); }
@@ -281,21 +284,58 @@ public partial class PanelWindow : Window
             Cards.Children.Add(new TextBlock { Text = "Reading this PC…", Foreground = _theme.Muted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 26) });
             return;
         }
+        var sensors = _sensors;
 
         var card = CardBorder();
         var stack = new StackPanel();
-        stack.Children.Add(PcRow("CPU", pc.CpuPercent / 100, $"{pc.CpuPercent:0}%", $"{Environment.ProcessorCount} logical processors"));
-        stack.Children.Add(PcRow("Memory", Ratio(pc.MemoryUsed, pc.MemoryTotal), $"{Format.Bytes(pc.MemoryUsed)} / {Format.Bytes(pc.MemoryTotal)}",
-            $"{Format.Bytes(pc.MemoryTotal - pc.MemoryUsed)} free"));
+        var cpuDetail = new List<string> { $"{Environment.ProcessorCount} logical processors" };
+        if (sensors?.OfType("Cpu").FirstOrDefault() is { } cpu)
+        {
+            var temp = cpu.Named("Temperature", "CPU Package", "Core (Tctl/Tdie)", "Core (Tctl)") ?? cpu.Of("Temperature").Select(t => (double?)t.Value).Max();
+            if (temp is { } t) cpuDetail.Add(Celsius(t));
+            if (cpu.Of("Temperature").Where(x => x.Name.StartsWith("CPU Core #", StringComparison.OrdinalIgnoreCase) || x.Name.StartsWith("Core #", StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).DefaultIfEmpty().Max() is var hot and > 0 && (temp is null || hot > temp + 2))
+                cpuDetail.Add($"hottest core {Celsius(hot)}");
+            if (cpu.Named("Power", "CPU Package", "Package") is { } w and > 0) cpuDetail.Add(Watts(w));
+            var clocks = cpu.Of("Clock").Where(x => x.Name.StartsWith("CPU Core #", StringComparison.OrdinalIgnoreCase) || x.Name.StartsWith("Core #", StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).Where(v => v > 0).ToList();
+            if (clocks.Count > 0) cpuDetail.Add(Ghz(clocks.Average()));
+        }
+        stack.Children.Add(PcRow("CPU", pc.CpuPercent / 100, $"{pc.CpuPercent:0}%", string.Join(" · ", cpuDetail)));
+
+        var memDetail = $"{Format.Bytes(pc.MemoryTotal - pc.MemoryUsed)} free";
+        if (sensors?.OfType("Memory").SelectMany(m => m.Of("Temperature")).Select(x => x.Value).DefaultIfEmpty().Max() is double dimm and > 0)
+            memDetail += $" · {Celsius(dimm)}";
+        stack.Children.Add(PcRow("Memory", Ratio(pc.MemoryUsed, pc.MemoryTotal), $"{Format.Bytes(pc.MemoryUsed)} / {Format.Bytes(pc.MemoryTotal)}", memDetail));
+
         if (pc.GpuPercent is { } gpu)
         {
-            var vram = pc.GpuMemoryUsed is { } used
-                ? pc.GpuMemoryTotal is { } total ? $"Video memory {Format.Bytes(used)} / {Format.Bytes(total)}" : $"Video memory {Format.Bytes(used)}"
-                : null;
-            stack.Children.Add(PcRow("GPU", gpu / 100, $"{gpu:0}%", vram));
+            var lines = new List<string>();
+            if (pc.Gpus.FirstOrDefault() is { } nv)
+            {
+                var parts = new List<string> { ShortGpuName(nv.Name) };
+                if (nv.TemperatureC is { } t) parts.Add(Celsius(t));
+                if (nv.PowerW is { } w) parts.Add(nv.PowerLimitW is { } l ? $"{Watts(w)} / {Watts(l)}" : Watts(w));
+                if (nv.FanPercent is { } f) parts.Add($"fan {f:0}%");
+                lines.Add(string.Join(" · ", parts));
+                if (nv.MemoryUsed is { } u && nv.MemoryTotal is { } tot) lines.Add($"Video memory {Format.Bytes(u)} / {Format.Bytes(tot)}" + (nv.CoreClockMhz is { } c ? $" · {Ghz(c)}" : ""));
+            }
+            else
+            {
+                if (sensors?.OfType("Gpu").FirstOrDefault() is { } g)
+                {
+                    var parts = new List<string> { ShortGpuName(g.Name) };
+                    if (g.Named("Temperature", "GPU Core") is { } t) parts.Add(Celsius(t));
+                    if (g.Named("Power", "GPU Package", "GPU Power", "GPU Core") is { } w) parts.Add(Watts(w));
+                    lines.Add(string.Join(" · ", parts));
+                }
+                if (pc.GpuMemoryUsed is { } used)
+                    lines.Add(pc.GpuMemoryTotal is { } total ? $"Video memory {Format.Bytes(used)} / {Format.Bytes(total)}" : $"Video memory {Format.Bytes(used)}");
+            }
+            stack.Children.Add(PcRow("GPU", gpu / 100, $"{gpu:0}%", lines.Count > 0 ? string.Join("\n", lines) : null));
         }
         if (pc.DiskActivePercent is { } disk)
             stack.Children.Add(PcRow("Disk activity", disk / 100, $"{disk:0}%", null));
+        if (sensors?.OfType("Motherboard").SelectMany(m => m.Of("Fan")).Where(f => f.Value > 0).Select(f => f.Value).ToList() is { Count: > 0 } fans)
+            stack.Children.Add(PcText("Fans", $"{fans.Count} running · {fans.Min():0}–{fans.Max():0} RPM"));
         card.Child = stack;
         Cards.Children.Add(card);
 
@@ -306,6 +346,16 @@ public partial class PanelWindow : Window
             var list = new StackPanel();
             foreach (var d in pc.Drives)
                 list.Children.Add(PcRow(d.Name, Ratio(d.Used, d.Total), $"{Format.Bytes(d.Used)} / {Format.Bytes(d.Total)}", $"{Format.Bytes(d.Total - d.Used)} free"));
+            foreach (var s in sensors?.OfType("Storage") ?? Enumerable.Empty<HardwareSensors>())
+            {
+                var parts = new List<string>();
+                if (s.Of("Temperature").FirstOrDefault() is { } t) parts.Add(Celsius(t.Value));
+                var health = s.Named("Level", "Remaining Life") ?? (s.Named("Level", "Percentage Used") is { } usedUp ? 100 - usedUp : null);
+                if (health is { } h) parts.Add($"health {Math.Clamp(h, 0, 100):0}%");
+                if (parts.Count == 0) continue;
+                var brush = health is < 10 ? _theme.Critical : health is < 30 ? _theme.Warn : null;
+                list.Children.Add(PcText(s.Name, string.Join(" · ", parts), brush));
+            }
             drives.Child = list;
             Cards.Children.Add(drives);
         }
@@ -325,14 +375,120 @@ public partial class PanelWindow : Window
                 var p = top[i];
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 var name = new TextBlock { Text = p.Count > 1 ? $"{p.Name} ×{p.Count}" : p.Name, Foreground = _theme.Text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 2) };
-                var cpu = new TextBlock { Text = p.CpuPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%", Foreground = p.CpuPercent >= 50 ? _theme.Warn : _theme.Text, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
+                var cpuText = new TextBlock { Text = p.CpuPercent.ToString("0.0", Inv) + "%", Foreground = p.CpuPercent >= 50 ? _theme.Warn : _theme.Text, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
                 var mem = new TextBlock { Text = Format.Bytes(p.Memory), Foreground = _theme.Muted, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
-                Grid.SetRow(name, i); Grid.SetRow(cpu, i); Grid.SetRow(mem, i);
-                Grid.SetColumn(cpu, 1); Grid.SetColumn(mem, 2);
-                grid.Children.Add(name); grid.Children.Add(cpu); grid.Children.Add(mem);
+                Grid.SetRow(name, i); Grid.SetRow(cpuText, i); Grid.SetRow(mem, i);
+                Grid.SetColumn(cpuText, 1); Grid.SetColumn(mem, 2);
+                grid.Children.Add(name); grid.Children.Add(cpuText); grid.Children.Add(mem);
             }
             procs.Child = grid;
             Cards.Children.Add(procs);
+        }
+
+        Cards.Children.Add(SensorsCard(sensors));
+    }
+
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+    private static string Celsius(double c) => $"{c:0} °C";
+    private static string Watts(double w) => $"{w:0} W";
+    private static string Ghz(double mhz) => (mhz / 1000).ToString("0.0", Inv) + " GHz";
+    private static string ShortGpuName(string name) => name.Replace("NVIDIA ", "").Replace("GeForce ", "").Replace("AMD ", "").Replace("Radeon ", "Radeon ").Trim();
+
+    /// <summary>A label with plain text on the right, for readings that aren't a load.</summary>
+    private UIElement PcText(string label, string value, Brush? brush = null)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 2, 0, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(new TextBlock { Text = label, Foreground = _theme.Text, TextTrimming = TextTrimming.CharacterEllipsis });
+        var text = new TextBlock { Text = value, Foreground = brush ?? _theme.Muted, Margin = new Thickness(8, 0, 0, 0) };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        return grid;
+    }
+
+    /// <summary>Offers, updates or removes the elevated sensors helper.</summary>
+    private UIElement SensorsCard(SensorReport? sensors)
+    {
+        var card = CardBorder();
+        card.Padding = new Thickness(12, 8, 8, 8);
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        grid.Children.Add(text);
+        card.Child = grid;
+
+        void Title(string t) => text.Children.Add(new TextBlock { Text = t, Foreground = _theme.Text, FontWeight = FontWeights.SemiBold });
+        void Note(string t) => text.Children.Add(new TextBlock { Text = t, Foreground = _theme.Muted, FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
+        void Link(string t, Action action)
+        {
+            var link = new TextBlock { Text = t, Foreground = _theme.Accent, FontSize = 11.5, Cursor = Cursors.Hand, Margin = new Thickness(0, 2, 0, 0) };
+            link.MouseLeftButtonUp += (_, _) => action();
+            text.Children.Add(link);
+        }
+        void Action(string label, string argument)
+        {
+            var button = PrimaryButton(_sensorsBusy ? "Waiting…" : label);
+            button.IsEnabled = !_sensorsBusy;
+            button.VerticalAlignment = VerticalAlignment.Center;
+            button.Margin = new Thickness(8, 0, 0, 0);
+            button.Click += (_, _) => _ = SetUpSensors(argument);
+            Grid.SetColumn(button, 1);
+            grid.Children.Add(button);
+        }
+
+        if (!Sensors.IsInstalled)
+        {
+            Title("Hardware sensors");
+            Note("CPU and disk temperatures, disk health and fans need a small helper that runs as administrator.");
+            Action("Enable", "--install-sensors");
+            return card;
+        }
+        if (sensors is null)
+        {
+            Title("Sensors helper isn't running");
+            Note("Start it again; Windows asks for administrator rights.");
+            Action("Start", "--install-sensors");
+            Link("Remove helper", () => _ = SetUpSensors("--uninstall-sensors"));
+            return card;
+        }
+        var current = Updater.Current.ToString(3);
+        if (sensors.Version != current)
+        {
+            Title("Update the sensors helper");
+            Note($"It is ClaUsage {sensors.Version}; this is {current}.");
+            Action("Update", "--install-sensors");
+            return card;
+        }
+        Title("Hardware sensors on");
+        if (!Sensors.PawnIoInstalled)
+        {
+            Note("CPU temperature and power need the free PawnIO driver.");
+            Link("Get PawnIO", () => OAuthFlow.OpenBrowser(new Uri(Sensors.PawnIoPage)));
+        }
+        Link("Remove helper", () => _ = SetUpSensors("--uninstall-sensors"));
+        return card;
+    }
+
+    private async Task SetUpSensors(string argument)
+    {
+        if (_sensorsBusy) return;
+        _sensorsBusy = true;
+        _menuOpen = true; // the UAC prompt takes focus; keep the panel open
+        Render();
+        try
+        {
+            var ok = await Sensors.RunElevated(argument);
+            if (!ok) Log.Write($"sensors {argument} did not complete");
+            if (ok && argument == "--install-sensors") await Task.Delay(2500); // the helper opens its drivers
+        }
+        finally
+        {
+            _sensorsBusy = false;
+            _menuOpen = false;
+            _sensors = null;
+            if (IsVisible) { Activate(); _ = SamplePc(); Render(); }
         }
     }
 
@@ -354,7 +510,7 @@ public partial class PanelWindow : Window
         root.Children.Add(head);
         root.Children.Add(Bar(fraction, null, brush));
         if (detail is not null)
-            root.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = _theme.Muted, Margin = new Thickness(0, 3, 0, 0) });
+            root.Children.Add(new TextBlock { Text = detail, FontSize = 11.5, Foreground = _theme.Muted, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
         return root;
     }
 
