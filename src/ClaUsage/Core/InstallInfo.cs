@@ -39,6 +39,9 @@ public static class InstallInfo
         }
     }
 
+    /// <summary>True when the install folder is in Program Files, where changes need administrator rights.</summary>
+    public static bool NeedsAdmin => Sensors.IsProtected(Folder);
+
     /// <summary>After a self-update, Windows' installed apps shows the new version.</summary>
     public static void RefreshVersion(string version)
     {

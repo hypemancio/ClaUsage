@@ -18,9 +18,10 @@ senza dipendenze esterne.
     Si aggiorna ogni 2 secondi, e solo mentre la scheda è aperta. Ctrl+1/2/3 cambia scheda.
     Le schede NVIDIA mostrano anche temperatura, consumo, ventola e frequenza, senza permessi.
   - **Sensori hardware** (opzionali, "Enable" in fondo alla scheda PC): temperature e consumo CPU,
-    temperatura e salute dei dischi, temperatura RAM, ventole. Servono i permessi di amministratore, quindi
-    ClaUsage copia sé stessa in `Program Files\ClaUsage\Sensors` e registra l'attività pianificata
-    "ClaUsage Sensors", che parte elevata all'accesso. L'app resta un processo normale e chiede le
+    temperatura e salute dei dischi, temperatura RAM, ventole. Servono i permessi di amministratore: ClaUsage
+    registra l'attività pianificata "ClaUsage Sensors", che avvia l'exe installato in Program Files elevato
+    all'accesso (una copia in `Program Files\ClaUsage Sensors` solo se l'app sta altrove, perché un exe
+    elevato non deve stare in una cartella scrivibile senza permessi). L'app resta un processo normale e chiede le
     letture all'helper su una named pipe. Le letture usano [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor);
     per la CPU serve anche il driver [PawnIO](https://pawnio.eu), da installare a parte.
     "Remove helper" toglie tutto; anche la disinstallazione di ClaUsage lo rimuove.
@@ -74,9 +75,12 @@ refresh manuale. Il piano Claude viene riletto al massimo una volta l'ora.
 
 ## Installazione
 
-Scarica `ClaUsage-Setup.exe` dall'ultima Release e avvialo. Non servono permessi di amministratore:
-installa per il tuo utente in `%LOCALAPPDATA%\Programs\ClaUsage`, aggiunge il collegamento nel menu Start
-e, se vuoi, sul desktop e l'avvio con Windows. ClaUsage compare in Impostazioni › App, da dove si disinstalla
+Scarica `ClaUsage-Setup.exe` dall'ultima Release e avvialo. Chiede i permessi di amministratore e installa
+in `Program Files\ClaUsage`, così nessun programma senza permessi può modificare l'exe. Aggiunge il
+collegamento nel menu Start e, se vuoi, sul desktop e l'avvio con Windows. L'app gira comunque come processo
+normale. Ogni aggiornamento automatico chiede l'UAC: un processo elevato riscarica la release da GitHub, ne
+verifica lo SHA-256 e sostituisce l'exe. Chi aveva la 0.6 in `%LOCALAPPDATA%\Programs\ClaUsage` la sposta
+rilanciando il setup; finché non lo fa continua ad aggiornarsi lì senza UAC. ClaUsage compare in Impostazioni › App, da dove si disinstalla
 (a scelta tenendo o cancellando account e impostazioni).
 
 Il setup gira su .NET Framework 4.8, già presente in Windows 10/11. Se manca il .NET 10 Desktop Runtime

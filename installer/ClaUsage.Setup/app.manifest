@@ -4,8 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Per-user install under %LOCALAPPDATA%: no administrator rights. -->
-        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+        <!-- Installs to Program Files, so an exe that may later run elevated (sensors) can't be swapped by others. -->
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

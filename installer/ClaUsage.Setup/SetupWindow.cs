@@ -83,8 +83,10 @@ public sealed class SetupWindow : Window
         var existing = Installer.Existing;
         var panel = new StackPanel();
         panel.Children.Add(Body(existing is { } e
-            ? $"ClaUsage {(e.Version is { } v ? v + " " : "")}is installed. The setup puts version {Installer.Version} in its place. Your accounts and settings are kept."
-            : "Your Claude, Codex, OpenRouter, DeepSeek and Grok limits, a click away in the tray. Installs for your Windows user only, no administrator rights needed."));
+            ? _installer.MoveFrom is not null
+                ? $"ClaUsage {(e.Version is { } v ? v + " " : "")}is installed in your user folder. Version {Installer.Version} moves it to Program Files. Your accounts and settings are kept."
+                : $"ClaUsage {(e.Version is { } v2 ? v2 + " " : "")}is installed. The setup puts version {Installer.Version} in its place. Your accounts and settings are kept."
+            : "Your Claude, Codex, OpenRouter, DeepSeek and Grok limits, a click away in the tray. Installs in Program Files; Windows asks for administrator rights now and at each update."));
 
         panel.Children.Add(Label("Install folder", 18));
         var folderRow = new Grid();
@@ -138,7 +140,7 @@ public sealed class SetupWindow : Window
 
     private async System.Threading.Tasks.Task Install()
     {
-        if (Installer.IsRunning(_installer.Folder))
+        if (Installer.IsRunning(_installer.Folder) || (_installer.MoveFrom is { } old && Installer.IsRunning(old)))
         {
             // The running copy is replaced, so it has to close first.
             var ask = new StackPanel();

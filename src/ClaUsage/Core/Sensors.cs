@@ -49,17 +49,43 @@ public sealed record SensorReport(string Version, List<HardwareSensors> Hardware
 }
 
 /// <summary>
-/// Hardware sensors (CPU and disk temperatures, disk health, fans) need administrator rights. They come
-/// from a copy of ClaUsage in Program Files that a scheduled task starts elevated at sign-in
-/// (<c>--sensors</c>). The tray app stays a normal process and asks it for a reading over a named pipe.
-/// The copy lives in Program Files so that nothing running without elevation can swap the elevated exe.
+/// Hardware sensors (CPU and disk temperatures, disk health, fans) need administrator rights. A scheduled task
+/// starts ClaUsage elevated at sign-in (<c>--sensors</c>); the tray app stays a normal process and asks it for
+/// a reading over a named pipe. The elevated exe must sit where only administrators can write: the installed
+/// exe when it is in Program Files, otherwise a copy in Program Files\ClaUsage Sensors.
 /// </summary>
 public static class Sensors
 {
     public const string TaskName = "ClaUsage Sensors";
-    public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ClaUsage", "Sensors");
-    public static string HelperExe => Path.Combine(InstallDir, "ClaUsage.exe");
-    public static bool IsInstalled => File.Exists(HelperExe);
+    private const string MarkerKey = @"SOFTWARE\ClaUsage";
+    private const string MarkerValue = "SensorsHelper";
+    private static string ProgramFilesRoot =>
+        Environment.GetEnvironmentVariable("ProgramW6432") is { Length: > 0 } root ? root : Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+    public static string CopyDir => Path.Combine(ProgramFilesRoot, "ClaUsage Sensors");
+
+    /// <summary>The exe the task runs, recorded in HKLM (readable by all, written only elevated).</summary>
+    public static string? HelperExe
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(MarkerKey);
+                return key?.GetValue(MarkerValue) as string;
+            }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
+    public static bool IsInstalled => HelperExe is { } exe && File.Exists(exe);
+
+    /// <summary>Inside Program Files, where a process without administrator rights can't change files.</summary>
+    public static bool IsProtected(string folder)
+    {
+        var roots = new[] { ProgramFilesRoot, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) };
+        var full = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        return roots.Where(r => !string.IsNullOrEmpty(r)).Any(r => full.StartsWith(Path.GetFullPath(r).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+    }
     public static string PawnIoPage => "https://pawnio.eu/";
 
     /// <summary>CPU temperatures go through the PawnIO driver, installed separately.</summary>
@@ -118,23 +144,34 @@ public static class Sensors
 
     // ---------------------------------------------------------------- elevated setup
 
-    /// <summary><c>--install-sensors</c>: copies this build to Program Files and registers the sign-in task.</summary>
+    /// <summary><c>--install-sensors</c>: registers the sign-in task on a protected exe, copying this build if needed.</summary>
     public static int Install()
     {
         try
         {
             if (!IsElevated()) return 2;
             StopHelper();
-            Directory.CreateDirectory(InstallDir);
             var exe = Environment.ProcessPath!;
             var source = Path.GetDirectoryName(exe)!;
-            // A single-file build is the exe alone; a plain build needs its dlls next to it.
+            string helper;
+            if (IsProtected(source))
+            {
+                helper = exe;
+                if (Directory.Exists(CopyDir)) Directory.Delete(CopyDir, recursive: true);
+            }
+            else
+            {
+                Directory.CreateDirectory(CopyDir);
+                helper = Path.Combine(CopyDir, Path.GetFileName(exe));
+                // A single-file build is the exe alone; a plain build needs its dlls next to it.
 #pragma warning disable IL3000 // empty Location is exactly the single-file signal
-            var singleFile = string.IsNullOrEmpty(typeof(Sensors).Assembly.Location);
+                var singleFile = string.IsNullOrEmpty(typeof(Sensors).Assembly.Location);
 #pragma warning restore IL3000
-            if (singleFile) File.Copy(exe, HelperExe, overwrite: true);
-            else CopyDirectory(source, InstallDir);
-            RegisterTask();
+                if (singleFile) File.Copy(exe, helper, overwrite: true);
+                else CopyDirectory(source, CopyDir);
+            }
+            using (var key = Registry.LocalMachine.CreateSubKey(MarkerKey)) key.SetValue(MarkerValue, helper);
+            RegisterTask(helper);
             return 0;
         }
         catch (Exception e)
@@ -157,9 +194,10 @@ public static class Sensors
                 service.GetFolder("\\").DeleteTask(TaskName, 0);
             }
             catch (System.Runtime.InteropServices.COMException) { } // not registered
-            if (Directory.Exists(InstallDir)) Directory.Delete(InstallDir, recursive: true);
-            var parent = Path.GetDirectoryName(InstallDir)!;
-            if (Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+            if (Directory.Exists(CopyDir)) Directory.Delete(CopyDir, recursive: true);
+            using (var key = Registry.LocalMachine.OpenSubKey(MarkerKey, writable: true))
+                key?.DeleteValue(MarkerValue, throwOnMissingValue: false);
+            try { Registry.LocalMachine.DeleteSubKey(MarkerKey, throwOnMissingSubKey: false); } catch (InvalidOperationException) { } // has other values
             return 0;
         }
         catch (Exception e)
@@ -169,7 +207,20 @@ public static class Sensors
         }
     }
 
-    private static bool IsElevated() => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    public static bool IsElevated() => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+
+    /// <summary>After an elevated update replaced the exe the task runs: start the new one.</summary>
+    public static void RestartHelper()
+    {
+        if (!IsInstalled || !IsElevated()) return;
+        try
+        {
+            StopHelper();
+            dynamic service = TaskService();
+            service.GetFolder("\\").GetTask(TaskName).Run(null);
+        }
+        catch (System.Runtime.InteropServices.COMException e) { Log.Write("sensors restart: " + e.Message); }
+    }
 
     private static dynamic TaskService()
     {
@@ -178,7 +229,7 @@ public static class Sensors
         return service;
     }
 
-    private static void RegisterTask()
+    private static void RegisterTask(string helper)
     {
         var user = WindowsIdentity.GetCurrent().Name;
         dynamic service = TaskService();
@@ -195,7 +246,7 @@ public static class Sensors
         dynamic trigger = task.Triggers.Create(9); // at logon
         trigger.UserId = user;
         dynamic action = task.Actions.Create(0);
-        action.Path = HelperExe;
+        action.Path = helper;
         action.Arguments = "--sensors";
         dynamic folder = service.GetFolder("\\");
         folder.RegisterTaskDefinition(TaskName, task, 6, user, null, 3);
@@ -217,7 +268,8 @@ public static class Sensors
                 try
                 {
                     var path = process.MainModule?.FileName;
-                    if (path is not null && path.StartsWith(InstallDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    // Only the copy; the installed exe is also the tray app, and the task's Stop ends its own run.
+                    if (path is not null && path.StartsWith(CopyDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     {
                         process.Kill();
                         process.WaitForExit(3000);

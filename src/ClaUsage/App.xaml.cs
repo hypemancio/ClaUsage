@@ -49,6 +49,7 @@ public partial class App : Application
         }
         if (e.Args.Contains("--install-sensors")) { Shutdown(Sensors.Install()); return; }
         if (e.Args.Contains("--uninstall-sensors")) { Shutdown(Sensors.Uninstall()); return; }
+        if (e.Args.Contains("--apply-update")) { Shutdown(Updater.ApplyElevated()); return; }
 
         if (e.Args.Contains("--json") || e.Args.Contains("--help") || e.Args.Contains("--selftest"))
         {
@@ -372,6 +373,21 @@ public partial class App : Application
     /// <summary>Run by Windows' installed apps (the setup registers <c>ClaUsage.exe --uninstall</c>). Returns the exit code.</summary>
     private static int Uninstall(bool silent)
     {
+        // In Program Files the files can only go with administrator rights: run the uninstall elevated.
+        if (InstallInfo.IsInstalled && !Sensors.IsElevated() && InstallInfo.NeedsAdmin)
+        {
+            try
+            {
+                using var elevated = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, silent ? "--uninstall --silent" : "--uninstall")
+                    { UseShellExecute = true, Verb = "runas" });
+                elevated?.WaitForExit();
+                return elevated?.ExitCode ?? 1;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return 1; // UAC declined
+            }
+        }
         WindowIcon = LoadWindowIcon();
         Theme.Mode = AppSettings.Load().AppTheme;
         if (!InstallInfo.IsInstalled)
@@ -388,7 +404,11 @@ public partial class App : Application
             "Your accounts, tokens and settings are still saved on this PC.", "Delete them",
             "Keep them to be signed in right away if you install ClaUsage again.", AppDialog.Tone.Danger, cancelText: "Keep them");
         // The sensors helper sits in Program Files with an elevated task; removing it needs one UAC prompt.
-        if (Sensors.IsInstalled) Sensors.RunElevated("--uninstall-sensors").GetAwaiter().GetResult();
+        if (Sensors.IsInstalled)
+        {
+            if (Sensors.IsElevated()) Sensors.Uninstall();
+            else Sensors.RunElevated("--uninstall-sensors").GetAwaiter().GetResult();
+        }
         InstallInfo.Uninstall(deleteData);
         if (!silent) AppDialog.Notice(null, "ClaUsage is uninstalled", "Thanks for using it.");
         return 0;

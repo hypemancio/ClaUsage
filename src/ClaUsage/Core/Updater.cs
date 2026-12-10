@@ -90,8 +90,64 @@ public sealed class Updater
         }
     }
 
-    /// <summary>Downloads, verifies and swaps in <paramref name="release"/>, then starts it. The caller quits.</summary>
+    /// <summary>
+    /// Downloads, verifies and swaps in <paramref name="release"/>, then starts it. The caller quits. In Program Files
+    /// the swap needs administrator rights: an elevated copy of this exe (<c>--apply-update</c>) fetches and checks
+    /// the release itself, so nothing from a user-writable place is trusted, and the tray restarts unelevated.
+    /// </summary>
     public static async Task InstallAsync(Release release, IProgress<double>? progress, CancellationToken ct)
+    {
+        var current = Environment.ProcessPath ?? throw new ProviderException("Can't find the running exe.");
+        if (!CanWrite(Path.GetDirectoryName(current)!))
+        {
+            if (!await Sensors.RunElevated("--apply-update"))
+                throw new ProviderException("The update needs administrator rights, and they weren't granted.");
+        }
+        else
+        {
+            await SwapAsync(release, progress, ct);
+        }
+        Process.Start(new ProcessStartInfo(current, "--updated") { UseShellExecute = false });
+    }
+
+    /// <summary><c>--apply-update</c>, run elevated: installs the latest release in place and restarts the sensors helper.</summary>
+    public static int ApplyElevated()
+    {
+        try
+        {
+            return Task.Run(async () =>
+            {
+                var release = await new Updater().CheckAsync(CancellationToken.None);
+                if (release is null) return 1;
+                await SwapAsync(release, null, CancellationToken.None);
+                Sensors.RestartHelper();
+                return 0;
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception e)
+        {
+            Log.Write($"elevated update failed: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static bool CanWrite(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, $".write-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Downloads <paramref name="release"/> next to the running exe, checks it, and swaps the files.</summary>
+    private static async Task SwapAsync(Release release, IProgress<double>? progress, CancellationToken ct)
     {
         var current = Environment.ProcessPath ?? throw new ProviderException("Can't find the running exe.");
         var dir = Path.GetDirectoryName(current)!;
@@ -139,7 +195,6 @@ public sealed class Updater
             File.Move(old, current); // put the running version back
             throw;
         }
-        Process.Start(new ProcessStartInfo(current, "--updated") { UseShellExecute = false });
     }
 
     /// <summary>Removes the previous exe left by an update; it may stay locked for a moment after the swap.</summary>

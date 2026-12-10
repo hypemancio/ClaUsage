@@ -13,7 +13,7 @@ using Microsoft.Win32;
 namespace ClaUsage.Setup;
 
 /// <summary>
-/// Per-user install: the exe in a folder under %LOCALAPPDATA%\Programs, a Start menu shortcut, an entry in
+/// Install: the exe in Program Files (so nothing without administrator rights can change it), a Start menu shortcut, an entry in
 /// Windows' installed apps (uninstalled by <c>ClaUsage.exe --uninstall</c>) and, optionally, a desktop
 /// shortcut and the start-with-Windows Run value. The names here match the app's Core/InstallInfo.cs.
 /// </summary>
@@ -29,10 +29,28 @@ public sealed class Installer
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
         ?? Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
 
-    public static string DefaultFolder =>
+    /// <summary>The 64-bit Program Files, also when this setup runs as a 32-bit process.</summary>
+    private static string ProgramFilesRoot =>
+        Environment.GetEnvironmentVariable("ProgramW6432") is { Length: > 0 } root ? root : Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
+    public static string DefaultFolder => Path.Combine(ProgramFilesRoot, AppName);
+
+    /// <summary>Where versions up to 0.6 installed, per user and without administrator rights.</summary>
+    public static string LegacyFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", AppName);
 
-    public string Folder { get; set; } = Existing?.Folder ?? DefaultFolder;
+    public string Folder { get; set; }
+
+    /// <summary>An earlier install in the user's AppData, moved to Program Files by this setup.</summary>
+    public string? MoveFrom { get; }
+
+    public Installer()
+    {
+        var existing = Existing;
+        var inAppData = existing is { } e && e.Folder.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StringComparison.OrdinalIgnoreCase);
+        Folder = existing is { } x && !inAppData ? x.Folder : DefaultFolder;
+        MoveFrom = inAppData ? existing!.Value.Folder : null;
+    }
     public bool DesktopShortcut { get; set; } = File.Exists(DesktopLink);
     public bool StartWithWindows { get; set; } = Existing is null || RunValue() is not null;
 
@@ -52,7 +70,8 @@ public sealed class Installer
                 // No readable install: a fresh one.
             }
             // An install made by hand before the setup existed.
-            return File.Exists(Path.Combine(DefaultFolder, ExeName)) ? (DefaultFolder, null) : null;
+            if (File.Exists(Path.Combine(DefaultFolder, ExeName))) return (DefaultFolder, null);
+            return File.Exists(Path.Combine(LegacyFolder, ExeName)) ? (LegacyFolder, null) : null;
         }
     }
 
@@ -77,6 +96,7 @@ public sealed class Installer
     {
         progress.Report((0.05, "Closing ClaUsage…"));
         CloseRunning(Folder);
+        if (MoveFrom is not null) CloseRunning(MoveFrom);
 
         Directory.CreateDirectory(Folder);
         var target = ExePath;
@@ -111,6 +131,7 @@ public sealed class Installer
             else run.DeleteValue(AppName, throwOnMissingValue: false);
         }
         Register(target);
+        if (MoveFrom is not null) RemoveOld(MoveFrom);
         progress.Report((1, "Done"));
     }
 
@@ -233,5 +254,16 @@ public sealed class Installer
         type.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
     }
 
-    public void Launch() => Process.Start(new ProcessStartInfo(ExePath) { UseShellExecute = true, WorkingDirectory = Folder });
+    /// <summary>The previous AppData copy: its exe files, then the folder if nothing else is in it.</summary>
+    private static void RemoveOld(string folder)
+    {
+        foreach (var name in new[] { ExeName, "ClaUsage.old.exe", "ClaUsage.new.exe" })
+            try { File.Delete(Path.Combine(folder, name)); } catch { /* in use: harmless leftover */ }
+        try { if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); } catch { }
+    }
+
+    /// <summary>
+    /// Starts ClaUsage through Explorer: this setup runs as administrator, and the tray app must not inherit that.
+    /// </summary>
+    public void Launch() => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{ExePath}\"") { UseShellExecute = false });
 }
