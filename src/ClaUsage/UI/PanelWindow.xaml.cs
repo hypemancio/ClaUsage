@@ -349,8 +349,8 @@ public partial class PanelWindow : Window
             foreach (var s in sensors?.OfType("Storage") ?? Enumerable.Empty<HardwareSensors>())
             {
                 var parts = new List<string>();
-                if (s.Of("Temperature").FirstOrDefault() is { } t) parts.Add(Celsius(t.Value));
-                var health = s.Named("Level", "Remaining Life") ?? (s.Named("Level", "Percentage Used") is { } usedUp ? 100 - usedUp : null);
+                if ((s.Named("Temperature", "Composite Temperature", "Temperature", "Temperature #1") ?? s.Of("Temperature").Select(x => (double?)x.Value).FirstOrDefault()) is { } t) parts.Add(Celsius(t));
+                var health = s.Named("Level", "Life", "Remaining Life") ?? (s.Named("Level", "Percentage Used") is { } usedUp ? 100 - usedUp : null);
                 if (health is { } h) parts.Add($"health {Math.Clamp(h, 0, 100):0}%");
                 if (parts.Count == 0) continue;
                 var brush = health is < 10 ? _theme.Critical : health is < 30 ? _theme.Warn : null;

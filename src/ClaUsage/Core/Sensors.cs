@@ -193,7 +193,7 @@ public static class Sensors
                 dynamic service = TaskService();
                 service.GetFolder("\\").DeleteTask(TaskName, 0);
             }
-            catch (System.Runtime.InteropServices.COMException) { } // not registered
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException) { } // not registered
             if (Directory.Exists(CopyDir)) Directory.Delete(CopyDir, recursive: true);
             using (var key = Registry.LocalMachine.OpenSubKey(MarkerKey, writable: true))
                 key?.DeleteValue(MarkerValue, throwOnMissingValue: false);
@@ -219,7 +219,7 @@ public static class Sensors
             dynamic service = TaskService();
             service.GetFolder("\\").GetTask(TaskName).Run(null);
         }
-        catch (System.Runtime.InteropServices.COMException e) { Log.Write("sensors restart: " + e.Message); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException) { Log.Write("sensors restart: " + e.Message); }
     }
 
     private static dynamic TaskService()
@@ -260,7 +260,7 @@ public static class Sensors
             dynamic service = TaskService();
             service.GetFolder("\\").GetTask(TaskName).Stop(0);
         }
-        catch (System.Runtime.InteropServices.COMException) { }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException) { } // no task yet
         foreach (var process in Process.GetProcessesByName("ClaUsage"))
         {
             using (process)
