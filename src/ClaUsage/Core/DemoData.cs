@@ -163,6 +163,7 @@ public static class DemoData
     /// <summary>Runs both mappers on the samples and returns a readable report, failing loudly on surprises.</summary>
     public static (bool Ok, string Report) SelfTest()
     {
+        Log.Muted = true;
         var now = DateTimeOffset.UtcNow;
         var sb = new System.Text.StringBuilder();
         var ok = true;
@@ -195,7 +196,8 @@ public static class DemoData
         var renewal = ClaudeProvider.NextRenewal(new DateTimeOffset(2026, 1, 31, 10, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 2, 10, 0, 0, 0, TimeSpan.Zero));
         Expect(renewal.ToLocalTime().Month == 2 && renewal.ToLocalTime().Day == 28, "renewal: monthly, clamped to the month's last day");
         Expect(ClaudeProvider.NextRenewal(now.AddDays(-40), now) is var nr && nr > now && nr < now.AddDays(32), "renewal: next one within a month");
-        Expect(ClaudeProvider.ParseGrants(JsonNode.Parse("""{ "eligible": true, "grants": [ { "id": "x" } ] }""")) is null, "resets: malformed grant ignores the block");
+        Expect(ClaudeProvider.ParseGrants(JsonNode.Parse("""{ "eligible": true, "grants": [ { "id": "x" }, { "id": "y", "resets_left": 1 } ] }""")) is { Grants: [{ Id: "y" }] },
+            "resets: a malformed grant is skipped, the others kept");
         ClaudeProvider.ClaimOutcome Claim(string json) => ClaudeProvider.MapClaimBody(JsonNode.Parse(json)).Outcome;
         Expect(Claim("""{ "result": "reset" }""") == ClaudeProvider.ClaimOutcome.Success, "claim: reset is success");
         Expect(Claim("""{ "result": "already_used" }""") == ClaudeProvider.ClaimOutcome.Success, "claim: retried claim is success, not a second spend");
@@ -280,6 +282,11 @@ public static class DemoData
         var report = SensorReport.Parse("""{"version":"0.7.0","hardware":[{"name":"Intel Core i9","type":"Cpu","sensors":[{"name":"CPU Package","type":"Temperature","value":61.5},{"name":"CPU Package","type":"Power","value":95.2},{"name":"Bad","type":"Clock","value":null}]},{"name":"Samsung SSD","type":"Storage","sensors":[{"name":"Percentage Used","type":"Level","value":3}]}]}""");
         Expect(report is { Version: "0.7.0" } && report.OfType("Cpu").Single().Named("Temperature", "Core (Tctl/Tdie)", "CPU Package") == 61.5
             && report.OfType("Cpu").Single().Sensors.Count == 2 && report.OfType("Storage").Single().Named("Level", "Percentage Used") == 3, "sensor report parse");
+        // An unsigned exe and one signed by someone else are both refused as the PawnIO installer.
+        Expect(!PawnIo.SignedByPublisher(Environment.ProcessPath!)
+            && !PawnIo.SignedByPublisher(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")), "PawnIO signer check refuses others");
+        if (Environment.GetEnvironmentVariable("CLAUSAGE_PAWNIO_SETUP") is { Length: > 0 } pawnSetup)
+            Expect(PawnIo.SignedByPublisher(pawnSetup), "PawnIO signer check accepts the real installer");
         try
         {
             using var monitor = new SystemMonitor();

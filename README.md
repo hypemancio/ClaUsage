@@ -23,7 +23,10 @@ senza dipendenze esterne.
     all'accesso (una copia in `Program Files\ClaUsage Sensors` solo se l'app sta altrove, perché un exe
     elevato non deve stare in una cartella scrivibile senza permessi). L'app resta un processo normale e chiede le
     letture all'helper su una named pipe. Le letture usano [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor);
-    per la CPU serve anche il driver [PawnIO](https://pawnio.eu), da installare a parte.
+    per CPU e ventole della scheda madre serve anche il driver [PawnIO](https://pawnio.eu). Se manca, "Enable"
+    scarica l'ultimo installer ufficiale da GitHub, controlla l'hash SHA-256 della release e la firma Authenticode
+    del suo autore, e lo installa in silenzio; se un controllo fallisce non esegue nulla. PawnIO resta installato
+    quando si rimuove l'helper, perché lo usano anche altri programmi.
     "Remove helper" toglie tutto; anche la disinstallazione di ClaUsage lo rimuove.
 - **Notifiche** quando un limite supera la soglia "Running low" (70%) e "Almost used up" (90%).
 - **Tasto destro su una scheda**: aggiorna, rinomina, rifai login, nascondi metriche, sposta, rimuovi.
@@ -54,6 +57,8 @@ Grok usa la Management API ufficiale di xAI (management-api.x.ai), che richiede 
 e la spesa in dollari. I crediti promozionali non sono inclusi nel saldo.
 
 Il token Claude ha scope `user:profile`: legge uso e profilo, non può eseguire modelli né creare chiavi.
+Usare i reset invece richiede gli scope di Claude Code (`user:inference` incluso): è un login a parte che si
+sceglie dal pulsante "Use" o con tasto destro sulla scheda → "Enable resets…", e si toglie con "Remove reset access…".
 ClaUsage non legge le credenziali di Claude Code, Codex o altri tool: ogni account fa il proprio login.
 
 ## Sicurezza e dati

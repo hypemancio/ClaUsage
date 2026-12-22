@@ -236,7 +236,7 @@ public partial class App : Application
         }
     }
 
-    public void ShowSignIn(ProviderKind? kind, Account? replacing = null)
+    public void ShowSignIn(ProviderKind? kind, Account? replacing = null, bool fullAccess = false)
     {
         _panel?.HidePanel();
         if (_signIn is { IsLoaded: true })
@@ -244,7 +244,7 @@ public partial class App : Application
             _signIn.Activate();
             return;
         }
-        _signIn = new SignInWindow(Service, kind, replacing);
+        _signIn = new SignInWindow(Service, kind, replacing, fullAccess);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Show();
         _signIn.Activate();

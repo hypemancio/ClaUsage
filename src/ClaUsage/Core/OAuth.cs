@@ -16,6 +16,9 @@ public interface ILoginUi
     /// <summary>The browser was opened at <paramref name="url"/>; the user may also paste a code or callback URL.</summary>
     void ShowBrowser(Uri url);
 
+    /// <summary>The user chose a sign-in that may do more than read usage (Claude: spend rate-limit resets).</summary>
+    bool FullAccess => false;
+
     /// <summary>A device code flow: show <paramref name="userCode"/> and a button to open <paramref name="verifyUrl"/>.</summary>
     void ShowDeviceCode(string userCode, Uri verifyUrl);
 

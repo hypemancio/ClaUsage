@@ -441,7 +441,7 @@ public partial class PanelWindow : Window
         if (!Sensors.IsInstalled)
         {
             Title("Hardware sensors");
-            Note("CPU and disk temperatures, disk health and fans need a small helper that runs as administrator.");
+            Note("CPU and disk temperatures, disk health and fans need a small helper that runs as administrator, and the free PawnIO driver, installed from its official release if missing.");
             Action("Enable", "--install-sensors");
             return card;
         }
@@ -464,8 +464,9 @@ public partial class PanelWindow : Window
         Title("Hardware sensors on");
         if (!Sensors.PawnIoInstalled)
         {
-            Note("CPU temperature and power need the free PawnIO driver.");
-            Link("Get PawnIO", () => OAuthFlow.OpenBrowser(new Uri(Sensors.PawnIoPage)));
+            Note("CPU temperature, power and motherboard fans need the free PawnIO driver.");
+            Action("Install PawnIO", "--install-sensors");
+            Link("About PawnIO", () => OAuthFlow.OpenBrowser(new Uri(Sensors.PawnIoPage)));
         }
         Link("Remove helper", () => _ = SetUpSensors("--uninstall-sensors"));
         return card;
@@ -791,11 +792,37 @@ public partial class PanelWindow : Window
     }
 
     /// <summary>Spends a Claude reset after an explicit confirmation; the outcome is shown either way.</summary>
+    /// <summary>Explains the wider sign-in resets need, then starts it.</summary>
+    private void EnableClaudeResets(Account account)
+    {
+        _menuOpen = true;
+        try
+        {
+            if (AppDialog.Confirm(this,
+                    "Enable resets?",
+                    "Anthropic only accepts resets from a sign-in with Claude Code's full access.",
+                    "Sign in",
+                    "That sign-in can also use Claude models on your plan. ClaUsage only reads usage and spends resets when you ask, and the token stays encrypted for your Windows user. You can go back to read-only from the account menu.",
+                    AppDialog.Tone.Warning,
+                    account.Kind))
+                _app.ShowSignIn(account.Kind, account, fullAccess: true);
+        }
+        finally
+        {
+            _menuOpen = false;
+        }
+    }
+
     private async Task UseClaudeReset(Account account, MetricLine line)
     {
         _menuOpen = true;
         try
         {
+            if (!Providers.ClaudeProvider.CanUseResets(account))
+            {
+                EnableClaudeResets(account);
+                return;
+            }
             var left = (int)line.Used;
             if (!AppDialog.Confirm(this,
                     "Use a rate-limit reset?",
@@ -828,7 +855,12 @@ public partial class PanelWindow : Window
 
         menu.Items.Add(Item("Refresh", () => _ = service.Refresh(account, force: true)));
         menu.Items.Add(Item("Rename…", () => Rename(account)));
-        menu.Items.Add(Item(account.Kind.UsesApiKey() ? "Replace API key…" : "Sign in again…", () => _app.ShowSignIn(account.Kind, account)));
+        var full = account.Kind == ProviderKind.Claude && Providers.ClaudeProvider.CanUseResets(account);
+        menu.Items.Add(Item(account.Kind.UsesApiKey() ? "Replace API key…" : "Sign in again…", () => _app.ShowSignIn(account.Kind, account, full)));
+        if (account.Kind == ProviderKind.Claude)
+            menu.Items.Add(full
+                ? Item("Remove reset access…", () => _app.ShowSignIn(account.Kind, account))
+                : Item("Enable resets…", () => EnableClaudeResets(account)));
         if (account.Kind == ProviderKind.OpenRouter)
             menu.Items.Add(Item("Open OpenRouter credits", () => OAuthFlow.OpenBrowser(new Uri("https://openrouter.ai/settings/credits"))));
         if (account.Kind == ProviderKind.DeepSeek)

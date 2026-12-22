@@ -159,11 +159,13 @@ public sealed class SignInWindow : ThemedWindow, ILoginUi
     private TaskCompletionSource<string> _pasted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<string> PastedCode => _pasted.Task;
+    public bool FullAccess { get; }
 
-    public SignInWindow(UsageService service, ProviderKind? kind, Account? replacing = null)
+    public SignInWindow(UsageService service, ProviderKind? kind, Account? replacing = null, bool fullAccess = false)
     {
         _service = service;
         _replacing = replacing;
+        FullAccess = fullAccess;
         Title = "ClaUsage · Add account";
         Width = 440;
         Content = new Border { Padding = new Thickness(22), Child = _page };

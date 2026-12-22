@@ -6,8 +6,9 @@ using ClaUsage.Core;
 namespace ClaUsage.Providers;
 
 /// <summary>
-/// Claude (claude.ai subscription). Signs in with claude.ai OAuth asking only for <c>user:profile</c>,
-/// which covers the usage and profile endpoints and cannot run inference.
+/// Claude (claude.ai subscription). Signs in with claude.ai OAuth asking only for <c>user:profile</c>, which covers
+/// the usage and profile endpoints and cannot run inference. Spending a rate-limit reset needs Claude Code's full
+/// scopes, inference included, so that is a separate sign-in the user opts into ("Enable resets").
 /// Endpoints and mapping derive from MIT-licensed open source; see THIRD_PARTY_NOTICES.txt.
 /// </summary>
 public sealed partial class ClaudeProvider : IUsageProvider
@@ -16,6 +17,9 @@ public sealed partial class ClaudeProvider : IUsageProvider
     private const string AuthorizeUrl = "https://claude.ai/oauth/authorize";
     private const string TokenUrl = "https://platform.claude.com/v1/oauth/token";
     private const string Scopes = "user:profile";
+    /// <summary>The reset endpoint refuses tokens without these ("does not carry a required scope").</summary>
+    private const string FullScopes = "user:profile user:inference user:sessions:claude_code";
+    private const string ScopesKey = "scopes";
     private const string UsageUrl = "https://api.anthropic.com/api/oauth/usage";
     private const string ProfileUrl = "https://api.anthropic.com/api/oauth/profile";
     private const string ClaudeCodeVersion = "2.1.294";
@@ -31,7 +35,7 @@ public sealed partial class ClaudeProvider : IUsageProvider
         var state = Guid.NewGuid().ToString("N");
         using var server = LoopbackServer.Start(state);
         var code = await OAuthFlow.AuthorizeInBrowser(
-            AuthorizeUrl, ClientId, Scopes, state, pkce, server,
+            AuthorizeUrl, ClientId, ui.FullAccess ? FullScopes : Scopes, state, pkce, server,
             new[] { new KeyValuePair<string, string>("code", "true") },
             ui, ct);
 
@@ -63,9 +67,16 @@ public sealed partial class ClaudeProvider : IUsageProvider
             ExpiresAt = token.ExpiresIn is { } s ? DateTimeOffset.UtcNow.AddSeconds(s) : null,
             Identity = orgUuid is null ? accountUuid : $"{accountUuid}/{orgUuid}",
         };
+        account.Extras[ScopesKey] = ui.FullAccess ? FullScopes : Scopes;
         StorePlan(account, json);
         return account;
     }
+
+    /// <summary>What the sign-in asked for; a refresh can't ask for more. Sign-ins before 0.7.0 had only the profile.</summary>
+    private static string GrantedScopes(Account account) => account.Extras.GetValueOrDefault(ScopesKey) ?? Scopes;
+
+    /// <summary>Signed in with the full scopes that spending a reset needs.</summary>
+    public static bool CanUseResets(Account account) => GrantedScopes(account).Split(' ').Contains("user:inference");
 
     public async Task RefreshTokenAsync(Account account, CancellationToken ct)
     {
@@ -75,7 +86,7 @@ public sealed partial class ClaudeProvider : IUsageProvider
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = account.RefreshToken!,
             ["client_id"] = ClientId,
-            ["scope"] = Scopes,
+            ["scope"] = GrantedScopes(account),
         }, ct);
         var token = Http.ParseRenewal(response);
         account.AccessToken = token.AccessToken;

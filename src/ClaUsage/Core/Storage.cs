@@ -40,8 +40,12 @@ public static class Log
 {
     private static readonly object Gate = new();
 
+    /// <summary>Set by the self-test: its deliberately broken samples would read as real problems in the user's log.</summary>
+    public static bool Muted { get; set; }
+
     public static void Write(string message)
     {
+        if (Muted) return;
         try
         {
             lock (Gate)

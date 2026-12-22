@@ -143,8 +143,10 @@ public sealed partial class ClaudeProvider
             var id = JsonRead.Str(entry?["id"]);
             if (string.IsNullOrEmpty(id) || JsonRead.Num(entry?["resets_left"]) is not { } left)
             {
-                Log.Write("claude reset grants block has a malformed grant; ignoring the block");
-                return null;
+                // Skip only that grant: one odd entry shouldn't hide the others.
+                var keys = entry is JsonObject o ? string.Join(",", o.Select(kv => kv.Value is null ? kv.Key + "=null" : kv.Key)) : entry?.GetValueKind().ToString();
+                Log.Write($"claude reset grant skipped, unexpected shape: {keys}");
+                continue;
             }
             var clears = (entry?["clears"] as JsonArray)?.Select(JsonRead.Str).OfType<string>().ToList() ?? new();
             grants.Add(new Grant(id, Math.Max(0, (int)Math.Floor(left)), JsonRead.Date(entry?["ends_at"]), clears,
@@ -154,7 +156,7 @@ public sealed partial class ClaudeProvider
         return new GrantStatus(JsonRead.Bool(obj["eligible"]) == true, grants, string.IsNullOrEmpty(next) ? null : next);
     }
 
-    public enum ClaimOutcome { Success, NothingToReset, NoCredit, Unconfirmed, UnavailableNow, NotPermitted, SignInExpired, Refused, Failed }
+    public enum ClaimOutcome { Success, NothingToReset, NoCredit, Unconfirmed, UnavailableNow, NotPermitted, NeedsNewSignIn, SignInExpired, Refused, Failed }
 
     public sealed record ClaimResult(ClaimOutcome Outcome, DateTimeOffset? Until = null)
     {
@@ -168,6 +170,7 @@ public sealed partial class ClaudeProvider
                 ? $"Resets can't be used right now. Try again {Format.ResetIn(u, DateTimeOffset.UtcNow)}."
                 : "Resets can't be used right now. Try again later.",
             ClaimOutcome.NotPermitted => "Anthropic doesn't allow this sign-in to use resets. Use it from Claude Code instead.",
+            ClaimOutcome.NeedsNewSignIn => "Resets need full access. Choose \"Enable resets…\" from this account's menu, then retry.",
             ClaimOutcome.SignInExpired => "Sign-in expired. Sign in again, then retry.",
             ClaimOutcome.Refused => "Anthropic refused the reset.",
             _ => "The reset request failed. Nothing was spent unless Anthropic confirms it later.",
@@ -177,6 +180,8 @@ public sealed partial class ClaudeProvider
     /// <summary>Spends the next reset. The caller has already asked the user to confirm.</summary>
     public async Task<ClaimResult> ClaimResetAsync(Account account, CancellationToken ct)
     {
+        // The read-only sign-in can't spend resets: don't send a request bound to fail.
+        if (!CanUseResets(account)) return new ClaimResult(ClaimOutcome.NeedsNewSignIn);
         var state = StateFor(account);
         if (state.Status is null) await ReadGrantsAsync(account, ct);
         if (state.Status?.ClaimableGrantId is not { } grantId) return new ClaimResult(ClaimOutcome.NoCredit);
@@ -229,8 +234,10 @@ public sealed partial class ClaudeProvider
 
     public static ClaimResult MapClaim(Http.Response response, JsonNode? body)
     {
-        // A token whose scopes don't cover the endpoint gets 403 "scope requirement": the sign-in's grant, not an expiry.
-        if (response.Code == 403 && response.Body.Contains("scope requirement")) return new ClaimResult(ClaimOutcome.NotPermitted);
+        // A token whose scopes don't cover the endpoint ("does not carry a required scope", 401 or 403) is about the
+        // sign-in's grant, not an expiry: signing in again with the same scopes changes nothing.
+        if (response.Code is 401 or 403 && response.Body.Contains("scope", StringComparison.OrdinalIgnoreCase))
+            return new ClaimResult(ClaimOutcome.NotPermitted);
         if (Http.IsAuthFailure(response)) return new ClaimResult(ClaimOutcome.SignInExpired);
         return MapClaimBody(response.Ok ? body : null);
     }
