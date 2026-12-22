@@ -66,4 +66,6 @@ https://www.zer7.com/software/hidsharp
 Their source code is available at the links above. The MPL 2.0 text is at
 https://mozilla.org/MPL/2.0/ and the Apache 2.0 text at https://www.apache.org/licenses/LICENSE-2.0
 
-CPU sensors go through the PawnIO driver (https://pawnio.eu), which is installed separately.
+CPU sensors go through the PawnIO driver (https://pawnio.eu, GPL-2.0, by namazso). ClaUsage does not
+include it: when the user enables the sensors helper, it downloads the official unmodified installer from
+https://github.com/namazso/PawnIO.Setup/releases, verifies its checksum and signature, and runs it.

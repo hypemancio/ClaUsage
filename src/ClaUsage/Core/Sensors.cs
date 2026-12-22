@@ -144,7 +144,10 @@ public static class Sensors
 
     // ---------------------------------------------------------------- elevated setup
 
-    /// <summary><c>--install-sensors</c>: registers the sign-in task on a protected exe, copying this build if needed.</summary>
+    /// <summary>
+    /// <c>--install-sensors</c>: registers the sign-in task on a protected exe, copying this build if needed, and
+    /// installs the PawnIO driver when it is missing.
+    /// </summary>
     public static int Install()
     {
         try
@@ -171,6 +174,10 @@ public static class Sensors
                 else CopyDirectory(source, CopyDir);
             }
             using (var key = Registry.LocalMachine.CreateSubKey(MarkerKey)) key.SetValue(MarkerValue, helper);
+            // Before the helper starts: it opens the driver once, at start. A failure leaves CPU sensors off, nothing else.
+            var setupDir = Path.Combine(Path.GetDirectoryName(helper)!, "PawnIO setup");
+            PawnIo.Ensure(setupDir);
+            try { if (Directory.Exists(setupDir)) Directory.Delete(setupDir, recursive: true); } catch (IOException) { }
             RegisterTask(helper);
             return 0;
         }
